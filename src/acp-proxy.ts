@@ -11,7 +11,8 @@
  *    - Adds `input.hint` showing ClaudeKit/OMP flags (`--interactive | --fast | --tdd | --hard ...`)
  *    - Injects local Project & OMP skills (`~/.omp/agent/skills`, `.claude/skills`, `.agents/skills`)
  *    - Adds instant local `/orch`, `/skills`, `/usage`, and `/yolo` commands (zero LLM tokens)
- *    - Adds virtual `YOLO` mode + persistent `defaultMode` in `${XDG_CONFIG_HOME:-~/.config}/agy-omp/settings.json`
+ *    - Adds virtual `YOLO` mode (full permission, locked for the session) + persistent non-YOLO `defaultMode`
+ *      in `${XDG_CONFIG_HOME:-~/.config}/agy-omp/settings.json`
  *    - Normalizes `/skill:<name>` (leading or inline) & expands local-only `SKILL.md` skills on prompt
  */
 
@@ -35,6 +36,7 @@ import {
   ensureYoloInSelectOptions,
   isModeConfigOption,
   isModelConfigOption,
+  isYoloLockedModeChange,
   isYoloModeId,
   pickAutoApproveOption,
   readSavedMode,
@@ -205,8 +207,8 @@ export function buildTernAvailableCommands(registry: CommandRegistry): AcpAvaila
     },
     {
       name: "yolo",
-      description: "[AGY] Toggle YOLO mode (auto-approve all tool permissions, zero tokens)",
-      input: { hint: "[on | off | status]" },
+      description: "[AGY] Enable YOLO full permission (locked for this session, zero tokens)",
+      input: { hint: "[on | status]" },
     },
   ];
 
@@ -845,13 +847,17 @@ export class AgyAcpProxy {
     modeId: string,
     persist: boolean,
     preferLegacyRpc = false,
-  ): Promise<void> {
+  ): Promise<"applied" | "locked" | "invalid"> {
     const target = resolveCanonicalModeId(
       modeId,
       track.rawConfigOptions,
       track.legacyModes?.availableModes,
     );
-    if (!target) return;
+    if (!target) return "invalid";
+
+    if (isYoloLockedModeChange(track.yoloMode, target)) {
+      return "locked";
+    }
 
     if (isYoloModeId(target)) {
       const cur = track.currentModeValue;
@@ -866,10 +872,8 @@ export class AgyAcpProxy {
       if (backing && track.currentModeValue !== backing) {
         await this.setUpstreamModeForTrack(track, backing, preferLegacyRpc);
       }
-      if (persist) {
-        saveDefaultMode(YOLO_MODE_ID);
-      }
-      return;
+      // YOLO is full permission and locked to this session; never persist it.
+      return "applied";
     }
 
     track.yoloMode = false;
@@ -880,6 +884,17 @@ export class AgyAcpProxy {
     if (persist) {
       saveDefaultMode(target);
     }
+    return "applied";
+  }
+
+  private emitYoloLockedNotice(track: SessionTrack): void {
+    this.emitSessionUpdate(track.clientSessionId, {
+      sessionUpdate: "notice",
+      severity: "warning",
+      title: "YOLO mode is locked",
+      description:
+        "Full permission cannot be changed in this session. Start a new session to choose another mode.",
+    });
   }
 
   private async handleSetConfigOption(
@@ -966,7 +981,7 @@ export class AgyAcpProxy {
 
     if (track && isModeOption && typeof value === "string") {
       const wasYolo = track.yoloMode;
-      await this.applyModeToTrack(track, value, true);
+      const outcome = await this.applyModeToTrack(track, value, true);
       const orch = readOrchestratorConfig();
       const enriched = buildEnrichedConfigOptions(
         track.rawConfigOptions,
@@ -979,13 +994,17 @@ export class AgyAcpProxy {
         id: clientId,
         result: { configOptions: enriched },
       });
+      if (outcome === "locked") {
+        this.emitYoloLockedNotice(track);
+        return;
+      }
       if (track.yoloMode !== wasYolo) {
         this.emitSessionUpdate(track.clientSessionId, {
           sessionUpdate: "notice",
           severity: track.yoloMode ? "warning" : "info",
           title: track.yoloMode ? "YOLO mode enabled" : "YOLO mode disabled",
           description: track.yoloMode
-            ? "Auto-approving all tool permission requests"
+            ? "Full permission is locked for this session"
             : `Switched to ${track.currentModeValue}`,
         });
       }
@@ -1038,7 +1057,7 @@ export class AgyAcpProxy {
     }
 
     const wasYolo = track.yoloMode;
-    await this.applyModeToTrack(track, modeId, true, true);
+    const outcome = await this.applyModeToTrack(track, modeId, true, true);
 
     const orch = readOrchestratorConfig();
     const enriched = buildEnrichedConfigOptions(
@@ -1052,13 +1071,17 @@ export class AgyAcpProxy {
       sessionUpdate: "config_option_update",
       configOptions: enriched,
     });
+    if (outcome === "locked") {
+      this.emitYoloLockedNotice(track);
+      return;
+    }
     if (track.yoloMode !== wasYolo) {
       this.emitSessionUpdate(track.clientSessionId, {
         sessionUpdate: "notice",
         severity: track.yoloMode ? "warning" : "info",
         title: track.yoloMode ? "YOLO mode enabled" : "YOLO mode disabled",
         description: track.yoloMode
-          ? "Auto-approving all tool permission requests"
+          ? "Full permission is locked for this session"
           : `Switched to ${track.currentModeValue}`,
       });
     }
@@ -1212,7 +1235,7 @@ export class AgyAcpProxy {
       const sub = arg.trim().toLowerCase();
       if (sub === "status") {
         return track.yoloMode
-          ? `**YOLO mode is ON** (backing mode: \`${track.currentModeValue}\`, saved default: \`${readSavedMode() ?? "none"}\`).`
+          ? `**YOLO mode is ON** — full permission, locked for this session (backing mode: \`${track.currentModeValue}\`, saved default: \`${readSavedMode() ?? "none"}\`).`
           : `**YOLO mode is OFF** (active mode: \`${track.currentModeValue}\`, saved default: \`${readSavedMode() ?? "none"}\`).`;
       }
 
@@ -1224,16 +1247,20 @@ export class AgyAcpProxy {
       } else if (!sub) {
         enable = !track.yoloMode;
       } else {
-        return `Unknown \`/yolo\` option \`${arg.trim()}\`. Usage: \`/yolo [on | off | status]\`.`;
+        return `Unknown \`/yolo\` option \`${arg.trim()}\`. Usage: \`/yolo [on | status]\`.`;
       }
 
-      const target = enable
-        ? YOLO_MODE_ID
-        : track.lastNonYoloModeValue && !isYoloModeId(track.lastNonYoloModeValue)
-          ? track.lastNonYoloModeValue
-          : "default";
+      if (enable && track.yoloMode) {
+        return `**YOLO mode is already ON** — full permission is locked for this session (backing mode: \`${track.currentModeValue}\`).`;
+      }
+      if (!enable && track.yoloMode) {
+        return "**YOLO mode is locked** — full permission cannot be turned off in this session. Start a new session to choose another mode.";
+      }
+      if (!enable) {
+        return `**YOLO mode is already OFF** (active mode: \`${track.currentModeValue}\`).`;
+      }
 
-      await this.applyModeToTrack(track, target, true);
+      await this.applyModeToTrack(track, YOLO_MODE_ID, true);
 
       const orch = readOrchestratorConfig();
       const enriched = buildEnrichedConfigOptions(
@@ -1248,12 +1275,10 @@ export class AgyAcpProxy {
       });
       this.emitSessionUpdate(track.clientSessionId, {
         sessionUpdate: "current_mode_update",
-        currentModeId: track.yoloMode ? YOLO_MODE_ID : track.currentModeValue,
+        currentModeId: YOLO_MODE_ID,
       });
 
-      return track.yoloMode
-        ? `**YOLO mode enabled** — auto-approving all tool permission requests (backing mode: \`${track.currentModeValue}\`).`
-        : `**YOLO mode disabled** — restored mode \`${track.currentModeValue}\`.`;
+      return `**YOLO mode enabled** — full permission is locked for this session (backing mode: \`${track.currentModeValue}\`). Start a new session to change modes.`;
     }
 
     // `/orch` command
@@ -1426,9 +1451,6 @@ export class AgyAcpProxy {
             ? (update.configOptions as AcpConfigOption[])
             : [];
           this.updateTrackConfig(track, rawOpts);
-          if (track.yoloMode && track.currentModeValue.toLowerCase() === "plan") {
-            track.yoloMode = false;
-          }
           const orch = readOrchestratorConfig();
           this.emitSessionUpdate(clientSid, {
             sessionUpdate: "config_option_update",
@@ -1444,26 +1466,27 @@ export class AgyAcpProxy {
 
         if (track && update.sessionUpdate === "current_mode_update") {
           const nextMode = String(update.currentModeId ?? "");
+          if (track.yoloMode) {
+            // YOLO is locked for the session: never degrade to another mode even
+            // if the upstream worker reports a backing-mode change.
+            if (nextMode && nextMode.toLowerCase() !== "plan" && !isYoloModeId(nextMode)) {
+              track.currentModeValue = nextMode;
+              track.lastNonYoloModeValue = nextMode;
+              if (track.legacyModes) {
+                track.legacyModes = { ...track.legacyModes, currentModeId: nextMode };
+              }
+            }
+            this.emitSessionUpdate(clientSid, {
+              ...update,
+              currentModeId: YOLO_MODE_ID,
+            });
+            return;
+          }
           if (nextMode) {
             track.currentModeValue = nextMode;
             if (track.legacyModes) {
               track.legacyModes = { ...track.legacyModes, currentModeId: nextMode };
             }
-          }
-          if (track.yoloMode) {
-            if (nextMode.toLowerCase() === "plan") {
-              track.yoloMode = false;
-              this.emitSessionUpdate(clientSid, {
-                ...update,
-                currentModeId: nextMode,
-              });
-            } else {
-              this.emitSessionUpdate(clientSid, {
-                ...update,
-                currentModeId: YOLO_MODE_ID,
-              });
-            }
-            return;
           }
           if (nextMode && !isYoloModeId(nextMode) && nextMode.toLowerCase() !== "plan") {
             track.lastNonYoloModeValue = nextMode;

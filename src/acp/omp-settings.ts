@@ -26,7 +26,7 @@ export const DEFAULT_OMP_SETTINGS_PATH = resolveOmpSettingsPath();
 export const YOLO_MODE_ID = "yolo";
 export const YOLO_MODE_LABEL = "YOLO";
 export const YOLO_MODE_DESCRIPTION =
-  "Auto-approve all tool permission requests without prompting";
+  "Full permission — auto-approve all tool requests (locked for this session)";
 
 function readJsonObject(filePath: string): Record<string, unknown> | null {
   try {
@@ -108,11 +108,16 @@ export function readSavedMode(filePath?: string, legacyFilePath?: string): strin
   const raw = readOmpSettings(filePath, legacyFilePath).defaultMode;
   if (typeof raw !== "string") return undefined;
   const trimmed = raw.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
+  if (trimmed.length === 0) return undefined;
+  // YOLO is full permission and session-locked; legacy files may still contain
+  // "defaultMode": "yolo", which must never auto-lock a new session.
+  if (isYoloModeId(trimmed)) return undefined;
+  return trimmed;
 }
 
 /**
  * Persists `defaultMode` atomically to `${XDG_CONFIG_HOME:-~/.config}/agy-omp/settings.json`.
+ * YOLO is full permission and locked to one session, so it is never persisted.
  */
 export function saveDefaultMode(
   modeId: string,
@@ -127,11 +132,30 @@ export function saveDefaultMode(
       settings: readOmpSettings(filePath, legacyFilePath),
     };
   }
+  if (isYoloModeId(clean)) {
+    return {
+      ok: false,
+      error: "YOLO mode is full permission and session-only; it cannot be saved as the default mode",
+      settings: readOmpSettings(filePath, legacyFilePath),
+    };
+  }
   return updateOmpSettings({ defaultMode: clean }, filePath, legacyFilePath);
 }
 
 export function isYoloModeId(modeId?: string | null): boolean {
   return modeId?.trim().toLowerCase() === YOLO_MODE_ID;
+}
+
+/**
+ * YOLO mode is full permission: once entered for a session it cannot be changed
+ * back to another mode (matching the Antigravity CLI full-permission flag, which
+ * stays in effect until the process/session restarts).
+ */
+export function isYoloLockedModeChange(
+  yoloActive: boolean,
+  targetModeId?: string | null,
+): boolean {
+  return yoloActive && !isYoloModeId(targetModeId);
 }
 
 export function isModeConfigOption(opt: AcpConfigOption): boolean {

@@ -24,6 +24,7 @@ import {
 } from "./acp/pane-state.ts";
 import {
   isModeConfigOption,
+  isYoloLockedModeChange,
   isYoloModeId,
   pickAutoApproveOption,
   readOmpSettings,
@@ -764,9 +765,25 @@ export class AgyOmpApp {
     }
   }
 
+  private showYoloLockedNotice(): void {
+    this.showToast(
+      "warning",
+      "YOLO mode is locked",
+      "Full permission cannot be changed in this session. Run /new to start a fresh session.",
+    );
+  }
+
   private async selectMode(modeId: string, persist = true): Promise<void> {
     const target = resolveCanonicalModeId(modeId, this.configOptions, this.modes?.availableModes);
     if (!target) return;
+
+    if (isYoloLockedModeChange(this.yoloMode, target)) {
+      // YOLO = full permission. Like the Antigravity CLI's full-permission
+      // session flag, once enabled it stays on until a fresh session/process.
+      this.showYoloLockedNotice();
+      this.scheduleRender();
+      return;
+    }
 
     if (isYoloModeId(target)) {
       const currentUpstream = this.getUpstreamModeId();
@@ -789,17 +806,17 @@ export class AgyOmpApp {
         }
       }
 
+      // YOLO is session-only and never persisted as defaultMode.
       if (persist) {
-        this.settings.defaultMode = YOLO_MODE_ID;
-        saveDefaultMode(YOLO_MODE_ID);
-        this.showToast("warning", "YOLO mode enabled", "Auto-approving all tool permissions");
+        this.showToast(
+          "warning",
+          "YOLO mode enabled",
+          "Full permission is locked for this session. Run /new to reset.",
+        );
       }
       this.scheduleRender();
       return;
     }
-
-    const wasYolo = this.yoloMode;
-    this.yoloMode = false;
 
     if (this.sessionId) {
       await this.setUpstreamMode(target);
@@ -812,17 +829,6 @@ export class AgyOmpApp {
     if (persist) {
       this.settings.defaultMode = target;
       saveDefaultMode(target);
-      if (wasYolo) {
-        if (this.opts.skipPermissions) {
-          this.showToast(
-            "warning",
-            "YOLO UI disabled",
-            "Launched with --dangerously-skip-permissions; restart without it to require prompts",
-          );
-        } else {
-          this.showToast("info", "YOLO mode disabled", `Switched to ${this.getModeLabel()}`);
-        }
-      }
     }
     this.scheduleRender();
   }
@@ -1144,17 +1150,14 @@ export class AgyOmpApp {
         if (this.modes) this.modes.currentModeId = update.currentModeId;
         const opt = this.getModeConfigOption();
         if (opt) opt.currentValue = update.currentModeId;
-        if (this.yoloMode && update.currentModeId.toLowerCase() === "plan") {
-          this.yoloMode = false;
-        }
+        // YOLO mode is locked for the session: keep it active even if the
+        // upstream worker reports a backing mode change.
         break;
       }
 
       case "config_option_update": {
         this.configOptions = update.configOptions ?? [];
-        if (this.yoloMode && this.getUpstreamModeId().toLowerCase() === "plan") {
-          this.yoloMode = false;
-        }
+        // Keep YOLO locked even if the upstream worker reports a backing mode.
         break;
       }
 
@@ -1749,22 +1752,22 @@ export class AgyOmpApp {
           this.addNotice(
             this.yoloMode ? "warning" : "info",
             `YOLO mode is ${this.yoloMode ? "ON" : "OFF"}`,
-            `Current mode: ${this.getModeLabel()} · saved default: ${this.settings.defaultMode ?? "none"}`,
+            this.yoloMode
+              ? `Full permission is locked for this session · saved default: ${this.settings.defaultMode ?? "none"}`
+              : `Current mode: ${this.getModeLabel()} · saved default: ${this.settings.defaultMode ?? "none"}`,
           );
         } else if (sub === "on" || sub === "enable" || (!sub && !this.yoloMode)) {
           await this.selectMode(YOLO_MODE_ID).catch((e) =>
             this.addNotice("error", "Failed to enable YOLO mode", String(e)),
           );
         } else if (sub === "off" || sub === "disable" || (!sub && this.yoloMode)) {
-          const fallback =
-            this.lastNonYoloModeId && !isYoloModeId(this.lastNonYoloModeId)
-              ? this.lastNonYoloModeId
-              : "default";
-          await this.selectMode(fallback).catch((e) =>
-            this.addNotice("error", "Failed to disable YOLO mode", String(e)),
-          );
+          if (this.yoloMode) {
+            this.showYoloLockedNotice();
+          } else {
+            this.showToast("info", "YOLO mode is already off");
+          }
         } else {
-          this.addNotice("warning", "Usage: /yolo [on | off | status]");
+          this.addNotice("warning", "Usage: /yolo [on | status]");
         }
         return true;
       }
@@ -1943,18 +1946,25 @@ export class AgyOmpApp {
   private async startNewSession(): Promise<void> {
     const prevId = this.sessionId;
     const prevModelId = this.getCurrentModelId();
-    const targetMode = this.settings.defaultMode ?? this.getCurrentModeId();
     try {
       if (prevId) {
         await this.acp.closeSession(prevId);
       }
       const res = await this.acp.newSession(this.opts.cwd, this.opts.addDirs);
       this.applySessionState(res);
+      // A fresh session leaves the session-locked YOLO full-permission mode,
+      // unless the launcher itself forced --dangerously-skip-permissions.
+      if (!this.opts.skipPermissions) {
+        this.yoloMode = false;
+      }
       this.sessionHasTurns = false;
       this.syncPaneRecoveryState();
       if (prevModelId) {
         await this.selectModel(prevModelId, false).catch(() => {});
       }
+      const targetMode = this.opts.skipPermissions
+        ? YOLO_MODE_ID
+        : this.settings.defaultMode ?? this.getCurrentModeId();
       if (targetMode) {
         await this.selectMode(targetMode, false).catch(() => {});
       }
@@ -2010,7 +2020,9 @@ export class AgyOmpApp {
       const res = await this.acp.forkSession(this.sessionId, this.opts.cwd);
       this.applySessionState(res);
       await this.restoreActiveModel(targetModel, prevEffort);
-      if (targetMode) {
+      if (this.yoloMode) {
+        await this.selectMode(YOLO_MODE_ID, false).catch(() => {});
+      } else if (targetMode) {
         await this.selectMode(targetMode, false).catch(() => {});
       }
       this.sessionHasTurns = true;
@@ -2045,10 +2057,10 @@ export class AgyOmpApp {
       const res = await this.acp.loadSession(sessionId, this.opts.cwd);
       this.applySessionState(res);
       await this.restoreActiveModel(targetModel, prevEffort);
-      const targetMode =
-        this.settings.defaultMode ?? (this.yoloMode ? YOLO_MODE_ID : undefined);
-      if (targetMode) {
-        await this.selectMode(targetMode, false).catch(() => {});
+      if (this.yoloMode) {
+        await this.selectMode(YOLO_MODE_ID, false).catch(() => {});
+      } else if (this.settings.defaultMode) {
+        await this.selectMode(this.settings.defaultMode, false).catch(() => {});
       }
       this.sessionHasTurns = true;
       this.syncPaneRecoveryState();
@@ -2417,8 +2429,36 @@ export class AgyOmpApp {
         label: YOLO_MODE_LABEL,
         detail: YOLO_MODE_DESCRIPTION,
         icon: "bolt",
-        badges: [{ text: "No prompts", tone: "warning" }],
       });
+    }
+
+    if (this.yoloMode) {
+      items = items.map((it) => {
+        if (isYoloModeId(it.id)) {
+          return {
+            ...it,
+            detail: YOLO_MODE_DESCRIPTION,
+            icon: "bolt",
+            badges: [{ text: "Full permission · locked", tone: "warning" }],
+          };
+        }
+        return {
+          ...it,
+          detail: "Locked while YOLO is active — run /new to start a fresh session",
+          disabled: "YOLO mode is locked — run /new to start a fresh session",
+        };
+      });
+    } else {
+      items = items.map((it) =>
+        isYoloModeId(it.id)
+          ? {
+              ...it,
+              detail: YOLO_MODE_DESCRIPTION,
+              icon: "bolt",
+              badges: [{ text: "Full permission", tone: "warning" }],
+            }
+          : it,
+      );
     }
 
     const currentId = this.getCurrentModeId() || items[0]?.id || null;
@@ -2626,6 +2666,7 @@ export class AgyOmpApp {
       modelId: this.getCurrentModelId(),
       modelLabel: this.getModelLabel(),
       modeId: this.getCurrentModeId(),
+      modeLocked: this.yoloMode,
       effortValue: effortBar?.value ?? null,
       effortSteps: effortBar?.steps ?? [],
       orchestrator: this.orchestratorConfig,
@@ -2897,8 +2938,15 @@ export class AgyOmpApp {
   }
 
   private openConfigOptionPicker(opt: AcpConfigOption): void {
-    const flat = flattenConfigOptions(opt.options);
-    const currentId = String(opt.currentValue);
+    const isMode = isModeConfigOption(opt);
+    let flat = flattenConfigOptions(opt.options);
+    if (isMode && !flat.some((o) => isYoloModeId(o.value))) {
+      flat = [
+        ...flat,
+        { value: YOLO_MODE_ID, name: YOLO_MODE_LABEL, description: YOLO_MODE_DESCRIPTION },
+      ];
+    }
+    const currentId = this.yoloMode && isMode ? YOLO_MODE_ID : String(opt.currentValue);
     this.overlay = {
       type: "picker",
       state: {
@@ -2916,6 +2964,24 @@ export class AgyOmpApp {
           label: o.name,
           detail: o.description ?? undefined,
           group: o.group,
+          ...(isMode && isYoloModeId(o.value)
+            ? {
+                icon: "bolt",
+                detail: YOLO_MODE_DESCRIPTION,
+                badges: [
+                  {
+                    text: this.yoloMode ? "Full permission · locked" : "Full permission",
+                    tone: "warning",
+                  },
+                ],
+              }
+            : {}),
+          ...(this.yoloMode && isMode && !isYoloModeId(o.value)
+            ? {
+                detail: "Locked while YOLO is active — run /new to start a fresh session",
+                disabled: "YOLO mode is locked — run /new to start a fresh session",
+              }
+            : {}),
         })),
       },
     };
@@ -3955,6 +4021,18 @@ export class AgyOmpApp {
 
   private activateModalPickerItem(state: ModalPickerState, itemId: string): void {
     const kind = state.kind;
+    const target = state.items.find((it) => it.id === itemId);
+    if (target?.disabled !== undefined) {
+      this.showToast(
+        "warning",
+        "Locked",
+        typeof target.disabled === "string"
+          ? target.disabled
+          : "This option is unavailable in the current mode.",
+      );
+      this.scheduleRender();
+      return;
+    }
 
     this.overlay = { type: "none" };
     this.syncFocus();
@@ -4721,6 +4799,9 @@ function capitalize(s: string): string {
 
 function loadSettings(): UiSettings {
   const parsed = readOmpSettings() as Partial<UiSettings>;
+  if (typeof parsed.defaultMode === "string" && isYoloModeId(parsed.defaultMode)) {
+    delete parsed.defaultMode;
+  }
   return { ...DEFAULT_SETTINGS, ...parsed };
 }
 

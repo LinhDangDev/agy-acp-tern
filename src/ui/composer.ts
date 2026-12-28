@@ -487,7 +487,7 @@ export function buildDockRegion(ctx: ComposerContext): TspNode {
         role: "omp.composer.mode",
         ...(isYolo ? { tone: "warning" } : {}),
         title: isYolo
-          ? "Mode: YOLO (auto-approving all permissions) · click to switch"
+          ? "Mode: YOLO (full permission · locked for this session) · click to view"
           : `Mode: ${ctx.modeLabel} · click to switch`,
         actions: { click: "open-mode" },
       },

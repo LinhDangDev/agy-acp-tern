@@ -30,6 +30,24 @@ Uses Tern's native `omp.editor`, `omp.working`, `omp.welcome`, `omp.user`, `omp.
 | **Permission approval with diff preview** | **Searchable skills browser** |
 | <img src="docs/screenshots/approval.png" alt="Inline permission approval card with a diff preview" width="440"> | <img src="docs/screenshots/skills.png" alt="Searchable skills browser with preview" width="440"> |
 
+### Slash command screens
+
+Every slash command has a dedicated screen in [`docs/SLASH_COMMANDS.md`](docs/SLASH_COMMANDS.md). A few highlights:
+
+| Slash palette (`/`) | Help (`/help`) |
+| --- | --- |
+| <img src="docs/screenshots/slash/slash-menu.png" alt="Slash command palette with Recent and Session groups" width="440"> | <img src="docs/screenshots/slash/help.png" alt="Help and keyboard shortcuts overlay" width="440"> |
+| **Model (`/model`)** | **Mode (`/mode`)** |
+| <img src="docs/screenshots/slash/model.png" alt="Model picker with scopes and effort slider" width="440"> | <img src="docs/screenshots/slash/mode.png" alt="Mode picker with YOLO full permission" width="440"> |
+| **YOLO full permission (`/yolo`)** | **YOLO locked (cannot switch modes)** |
+| <img src="docs/screenshots/slash/yolo-enabled.png" alt="YOLO enabled with full permission toast and composer chip" width="440"> | <img src="docs/screenshots/slash/yolo-locked.png" alt="Attempting to change mode while YOLO is locked" width="440"> |
+| **Orchestrator (`/orchestrator`)** | **Usage (`/usage`)** |
+| <img src="docs/screenshots/slash/orchestrator.png" alt="Orchestrator Planner and Worker menu" width="440"> | <img src="docs/screenshots/slash/usage.png" alt="5-hour and weekly Antigravity quota usage panel" width="440"> |
+| **Context (`/context`)** | **Config (`/config`)** |
+| <img src="docs/screenshots/slash/context.png" alt="Context and session info panel" width="440"> | <img src="docs/screenshots/slash/config.png" alt="Unified settings picker" width="440"> |
+| **Sessions (`/sessions`)** | **Effort (`/effort`)** |
+| <img src="docs/screenshots/slash/sessions.png" alt="Session browser for resuming earlier conversations" width="440"> | <img src="docs/screenshots/slash/effort.png" alt="Reasoning effort picker" width="440"> |
+
 ## Prerequisites
 
 - Google Antigravity CLI (`agy`) on `PATH`
@@ -55,6 +73,26 @@ irm https://raw.githubusercontent.com/LinhDangDev/agy-acp-tern/main/install.ps1 
 ```
 
 Pin a specific release with `... | sh -s -- --version 1.0.0` (Linux) or `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/LinhDangDev/agy-acp-tern/main/install.ps1))) -Version 1.0.0` (Windows).
+
+The installers render a styled terminal UI when run interactively: a release/target banner, four numbered steps (`[1/4] Resolving release` → `[4/4] Installing binaries`), a live download progress bar, SHA-256 verification status, installed paths, and a summary with next steps. Set `NO_COLOR=1` or `AGY_OMP_PLAIN=1` for plain output (non-TTY/CI output is always plain).
+
+```text
+  +--------------------------------------------------------+
+    agy-omp installer
+    OMP-style Antigravity UI + transparent ACP proxy
+  +--------------------------------------------------------+
+  release v1.0.0   target agy-omp-linux-x64
+  bin dir /home/you/.local/bin
+
+  [1/4] Resolving release
+  [2/4] Downloading agy-omp-linux-x64 (v1.0.0)
+    agy-omp [########################----]  86%  81.4 / 94.2 MB
+  [3/4] Verifying SHA-256 checksum
+    OK  Checksum verified (e894f80fb267...)
+  [4/4] Installing binaries
+    OK  agy-omp      -> /home/you/.local/bin/agy-omp
+    OK  agy-acp-omp  -> /home/you/.local/bin/agy-acp-omp
+```
 
 - `install.sh` installs `agy-omp` and the `agy-acp-omp` launcher wrapper into `~/.local/bin` (override with `--bin-dir <dir>`).
 - `install.ps1` installs `agy-omp.exe` and `agy-acp-omp.exe` into `%LOCALAPPDATA%\Programs\agy-omp` (override with `-BinDir`) and adds that folder to your user `PATH`.
@@ -113,8 +151,8 @@ Or invoke directly without linking:
 
 What the proxy adds on top of `agy acp`:
 - **Orchestrator config dropdowns** (`Planner`, `Worker / Executor`, and `Presets`) surfaced natively in Tern's ACP UI, synced atomically with `~/.gemini/antigravity-cli/settings.json` with transparent worker reload.
-- **Default model & mode auto-sync**: syncs default model with `agy` `settings.json` on `session/new` and remembers your selected execution `defaultMode` (including virtual `YOLO` mode) in `${XDG_CONFIG_HOME:-~/.config}/agy-omp/settings.json` across new/resumed sessions.
-- **Virtual YOLO mode**: surfaces `YOLO` in Tern's Mode dropdown and adds `/yolo` (`[on | off | status]`), switching the backing ACP mode to `auto` and auto-approving `session/request_permission` prompts in the proxy.
+- **Default model & mode auto-sync**: syncs default model with `agy` `settings.json` on `session/new` and remembers your selected execution `defaultMode` in `${XDG_CONFIG_HOME:-~/.config}/agy-omp/settings.json` across new/resumed sessions.
+- **Virtual YOLO mode (full permission, session-locked)**: surfaces `YOLO` in Tern's Mode dropdown and adds `/yolo` (`[on | status]`), switching the backing ACP mode to `auto` and auto-approving every `session/request_permission` prompt in the proxy. Like Antigravity CLI's full-permission session flag, once enabled YOLO is locked for that session: mode changes and `/yolo off` are refused, upstream mode updates cannot downgrade it, and YOLO is never saved as `defaultMode` (a legacy saved `"yolo"` is ignored). Start a new session to leave YOLO.
 - **Clean `/` autocomplete**: deduplicates `ck:*` / `ck-*` skills, trims multi-line descriptions to single-line hints, adds `--flag` hints, and merges local skills (`~/.omp/agent/skills`, `.claude/skills`, `.agents/skills`).
 - **Zero-token local commands**: `/orch`, `/skills`, `/usage` (live 5h & weekly Antigravity quota table), and `/yolo` execute locally in the proxy.
 
@@ -145,8 +183,8 @@ You can bind any preferred shortcuts to these commands in **Settings › Keyboar
 | `/skills` (`/skill`) or `Alt+S` / `Ctrl+K` | Full searchable modal browser for all skills (Recent, Project, ClaudeKit `ck:*`, OMP, Antigravity plugins) |
 | `/skill:<name>` or `/<skill>` | Invoke skills at start or inline mid-prompt (auto-deduplicates `ck:*`/`ck-*`, resolves local/OMP `SKILL.md`) |
 | `--<flag>` after slash command | OMP-style flag autocomplete for skills (e.g. `/ck:cook --tdd --fast`, `/ck:plan --hard --html`) |
-| `/mode` or `Alt+M` | Switch/cycle execution mode (`Default`, `Accept edits`, `Auto`, `Plan`, `YOLO`) — remembered across sessions in `${XDG_CONFIG_HOME:-~/.config}/agy-omp/settings.json` |
-| `/yolo` | Toggle virtual **YOLO** mode (`on` / `off` / `status`) — auto-approves all tool permissions |
+| `/mode` or `Alt+M` | Switch/cycle execution mode (`Default`, `Accept edits`, `Auto`, `Plan`, `YOLO`) — non-YOLO modes are remembered in `${XDG_CONFIG_HOME:-~/.config}/agy-omp/settings.json`; other modes are disabled while YOLO is locked |
+| `/yolo` | Enable virtual **YOLO** full permission (`on` / `status`) — auto-approves all tool permissions and is **locked for this session**; run `/new` (or restart) to reset |
 | `/effort` or `Shift+Tab` / `Alt+T` | Cycle or pick thinking / reasoning effort level (`Low`, `Medium`, `High`, `Extra`) |
 | `/usage` (`/quota`) or `Alt+U` | Fetch on demand and show 5-hour & weekly Google Antigravity account quota usage (also shown in composer bar once fetched) |
 | `/sessions` (`/resume`) / `/fork` | Browse & resume previous sessions (with folder scope toggle), or fork current conversation |
