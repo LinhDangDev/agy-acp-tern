@@ -40,9 +40,9 @@ Uses Tern's native `omp.editor`, `omp.working`, `omp.welcome`, `omp.user`, `omp.
 
 ### Quick install (prebuilt release binaries)
 
-Release binaries are single-file executables for **Windows x64**, **macOS** (Apple Silicon & Intel), and **Linux / Ubuntu** (x64 & arm64). Download them from [Releases](https://github.com/LinhDangDev/agy-omp/releases/latest) or use an installer:
+Release binaries are single-file executables for **Windows x64** and **Linux / Ubuntu** (x64 & arm64). Download them from [Releases](https://github.com/LinhDangDev/agy-omp/releases/latest) or use an installer:
 
-**macOS / Linux**
+**Linux / Ubuntu**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/LinhDangDev/agy-omp/main/install.sh | sh
@@ -54,11 +54,12 @@ curl -fsSL https://raw.githubusercontent.com/LinhDangDev/agy-omp/main/install.sh
 irm https://raw.githubusercontent.com/LinhDangDev/agy-omp/main/install.ps1 | iex
 ```
 
-Pin a specific release with `... | sh -s -- --version 1.0.0` (macOS/Linux) or `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/LinhDangDev/agy-omp/main/install.ps1))) -Version 1.0.0` (Windows).
+Pin a specific release with `... | sh -s -- --version 1.0.0` (Linux) or `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/LinhDangDev/agy-omp/main/install.ps1))) -Version 1.0.0` (Windows).
 
 - `install.sh` installs `agy-omp` and the `agy-acp-omp` launcher wrapper into `~/.local/bin` (override with `--bin-dir <dir>`).
 - `install.ps1` installs `agy-omp.exe` and `agy-acp-omp.exe` into `%LOCALAPPDATA%\Programs\agy-omp` (override with `-BinDir`) and adds that folder to your user `PATH`.
 - Both installers verify the download against the release's `SHA256SUMS`.
+- macOS users can install from source with `git clone https://github.com/LinhDangDev/agy-omp.git && cd agy-omp && bun link` (prebuilt macOS binaries are not published).
 
 One binary serves both commands: run it as `agy-omp` for the standalone UI, or as `agy-acp-omp` (or with `AGY_OMP_MODE=proxy`) for the transparent ACP proxy.
 
