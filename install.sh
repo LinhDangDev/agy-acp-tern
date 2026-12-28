@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-# agy-omp installer for macOS and Linux
+# agy-omp installer for Linux (Ubuntu, Debian, Fedora, ...)
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/LinhDangDev/agy-omp/main/install.sh | sh
@@ -16,7 +16,7 @@ set -eu
 #   AGY_OMP_VERSION      Same as --version
 #   AGY_OMP_BIN_DIR      Same as --bin-dir
 #   AGY_OMP_REPO         GitHub repository (default: LinhDangDev/agy-omp)
-#   AGY_OMP_TARGET       Force a release target, e.g. darwin-arm64 / linux-x64
+#   AGY_OMP_TARGET       Force a release target, e.g. linux-x64 / linux-arm64
 
 REPO="${AGY_OMP_REPO:-LinhDangDev/agy-omp}"
 VERSION="${AGY_OMP_VERSION:-latest}"
@@ -99,10 +99,12 @@ if [ -n "${AGY_OMP_TARGET:-}" ]; then
     ASSET="agy-omp-${AGY_OMP_TARGET}"
 else
     case "$(uname -s)" in
-        Darwin) OS_NAME="darwin" ;;
         Linux) OS_NAME="linux" ;;
+        Darwin)
+            fail "prebuilt macOS binaries are not published; build from source: git clone https://github.com/LinhDangDev/agy-omp.git && cd agy-omp && bun link"
+            ;;
         MINGW*|MSYS*|CYGWIN*)
-            fail "this installer is for macOS and Linux; on Windows run install.ps1"
+            fail "this installer is for Linux; on Windows run install.ps1"
             ;;
         *)
             fail "unsupported operating system: $(uname -s)"
