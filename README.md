@@ -5,13 +5,13 @@
 # agy-omp
 
 <p align="center">
-  <a href="https://github.com/LinhDangDev/agy-omp/stargazers"><img src="https://img.shields.io/github/stars/LinhDangDev/agy-omp?style=flat-square&logo=github&label=Stars" alt="GitHub stars"></a>
-  <a href="https://github.com/LinhDangDev/agy-omp/graphs/contributors"><img src="https://img.shields.io/github/contributors/LinhDangDev/agy-omp?style=flat-square&logo=github&label=Contributors" alt="GitHub contributors"></a>
-  <a href="https://github.com/LinhDangDev/agy-omp/network/members"><img src="https://img.shields.io/github/forks/LinhDangDev/agy-omp?style=flat-square&logo=github&label=Forks" alt="GitHub forks"></a>
-  <a href="https://github.com/LinhDangDev/agy-omp/issues"><img src="https://img.shields.io/github/issues/LinhDangDev/agy-omp?style=flat-square&logo=github&label=Issues" alt="GitHub issues"></a>
-  <img src="https://img.shields.io/github/license/LinhDangDev/agy-omp?style=flat-square&label=License" alt="MIT License">
-  <img src="https://img.shields.io/github/v/release/LinhDangDev/agy-omp?style=flat-square&label=Release" alt="Latest release">
-  <img src="https://img.shields.io/github/last-commit/LinhDangDev/agy-omp?style=flat-square&logo=github&label=Last%20commit" alt="Last commit">
+  <a href="https://github.com/LinhDangDev/agy-acp-tern/stargazers"><img src="https://img.shields.io/github/stars/LinhDangDev/agy-acp-tern?style=flat-square&logo=github&label=Stars" alt="GitHub stars"></a>
+  <a href="https://github.com/LinhDangDev/agy-acp-tern/graphs/contributors"><img src="https://img.shields.io/github/contributors/LinhDangDev/agy-acp-tern?style=flat-square&logo=github&label=Contributors" alt="GitHub contributors"></a>
+  <a href="https://github.com/LinhDangDev/agy-acp-tern/network/members"><img src="https://img.shields.io/github/forks/LinhDangDev/agy-acp-tern?style=flat-square&logo=github&label=Forks" alt="GitHub forks"></a>
+  <a href="https://github.com/LinhDangDev/agy-acp-tern/issues"><img src="https://img.shields.io/github/issues/LinhDangDev/agy-acp-tern?style=flat-square&logo=github&label=Issues" alt="GitHub issues"></a>
+  <img src="https://img.shields.io/github/license/LinhDangDev/agy-acp-tern?style=flat-square&label=License" alt="MIT License">
+  <img src="https://img.shields.io/github/v/release/LinhDangDev/agy-acp-tern?style=flat-square&label=Release" alt="Latest release">
+  <img src="https://img.shields.io/github/last-commit/LinhDangDev/agy-acp-tern?style=flat-square&logo=github&label=Last%20commit" alt="Last commit">
 </p>
 
 OMP-style **Tern Surface Protocol (TSP)** UI and transparent **ACP stdio proxy** for **Google Antigravity** (`agy acp --process-per-session`).
@@ -40,33 +40,33 @@ Uses Tern's native `omp.editor`, `omp.working`, `omp.welcome`, `omp.user`, `omp.
 
 ### Quick install (prebuilt release binaries)
 
-Release binaries are single-file executables for **Windows x64** and **Linux / Ubuntu** (x64 & arm64). Download them from [Releases](https://github.com/LinhDangDev/agy-omp/releases/latest) or use an installer:
+Release binaries are single-file executables for **Windows x64** and **Linux / Ubuntu** (x64 & arm64). Download them from [Releases](https://github.com/LinhDangDev/agy-acp-tern/releases/latest) or use an installer:
 
 **Linux / Ubuntu**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/LinhDangDev/agy-omp/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/LinhDangDev/agy-acp-tern/main/install.sh | sh
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
-irm https://raw.githubusercontent.com/LinhDangDev/agy-omp/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/LinhDangDev/agy-acp-tern/main/install.ps1 | iex
 ```
 
-Pin a specific release with `... | sh -s -- --version 1.0.0` (Linux) or `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/LinhDangDev/agy-omp/main/install.ps1))) -Version 1.0.0` (Windows).
+Pin a specific release with `... | sh -s -- --version 1.0.0` (Linux) or `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/LinhDangDev/agy-acp-tern/main/install.ps1))) -Version 1.0.0` (Windows).
 
 - `install.sh` installs `agy-omp` and the `agy-acp-omp` launcher wrapper into `~/.local/bin` (override with `--bin-dir <dir>`).
 - `install.ps1` installs `agy-omp.exe` and `agy-acp-omp.exe` into `%LOCALAPPDATA%\Programs\agy-omp` (override with `-BinDir`) and adds that folder to your user `PATH`.
 - Both installers verify the download against the release's `SHA256SUMS`.
-- macOS users can install from source with `git clone https://github.com/LinhDangDev/agy-omp.git && cd agy-omp && bun link` (prebuilt macOS binaries are not published).
+- macOS users can install from source with `git clone https://github.com/LinhDangDev/agy-acp-tern.git agy-omp && cd agy-omp && bun link` (prebuilt macOS binaries are not published).
 
 One binary serves both commands: run it as `agy-omp` for the standalone UI, or as `agy-acp-omp` (or with `AGY_OMP_MODE=proxy`) for the transparent ACP proxy.
 
 ### From source (Bun)
 
 ```sh
-git clone https://github.com/LinhDangDev/agy-omp.git
+git clone https://github.com/LinhDangDev/agy-acp-tern.git agy-omp
 cd agy-omp
 bun link
 ```
@@ -123,7 +123,7 @@ What the proxy adds on top of `agy acp`:
 Run `agy-omp` directly in any Tern terminal, or install the Luau launcher & session-recovery plugin (`host.luau` + `window.luau`; requires `agy` and `agy-omp` on `PATH`):
 
 ```sh
-tern plugin install github.com/LinhDangDev/agy-omp/plugin
+tern plugin install github.com/LinhDangDev/agy-acp-tern/plugin
 ```
 
 Features & Command Palette (`Ctrl+Shift+P` / `Cmd+K`) commands:
@@ -171,19 +171,19 @@ bun run smoke:release  # verify --version/--help and agy-acp-omp dispatch
 
 Thanks to everyone who has contributed to agy-omp!
 
-<a href="https://github.com/LinhDangDev/agy-omp/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=LinhDangDev/agy-omp" alt="agy-omp contributors" />
+<a href="https://github.com/LinhDangDev/agy-acp-tern/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=LinhDangDev/agy-acp-tern" alt="agy-omp contributors" />
 </a>
 
 Made with [contrib.rocks](https://contrib.rocks).
 
 ## Star History
 
-<a href="https://star-history.com/#LinhDangDev/agy-omp&Date">
+<a href="https://star-history.com/#LinhDangDev/agy-acp-tern&Date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=linhdangdev/agy-omp&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=linhdangdev/agy-omp&type=Date" />
-    <img alt="Star history chart for agy-omp" src="https://api.star-history.com/svg?repos=linhdangdev/agy-omp&type=Date" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=linhdangdev/agy-acp-tern&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=linhdangdev/agy-acp-tern&type=Date" />
+    <img alt="Star history chart for agy-omp" src="https://api.star-history.com/svg?repos=linhdangdev/agy-acp-tern&type=Date" />
   </picture>
 </a>
 
