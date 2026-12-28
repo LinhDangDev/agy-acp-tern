@@ -54,8 +54,12 @@ jobs:
             asset: linux-arm64
           - os: windows-latest
             asset: windows-x64
-          - os: macos-latest
+          # macOS arm64 is cross-compiled on the Intel runner: GitHub's arm64
+          # macOS runner pool (macos-latest / macos-15) can stay queued for a
+          # long time, while macos-15-intel starts immediately.
+          - os: macos-15-intel
             asset: darwin-arm64
+            cross: true
           - os: macos-15-intel
             asset: darwin-x64
     steps:
@@ -70,11 +74,33 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Fetch Bun arm64 runtime (cross-compile)
+        if: matrix.cross
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bun-arm64"
+          curl -fsSL "https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-darwin-aarch64.zip" -o "$RUNNER_TEMP/bun-arm64.zip"
+          unzip -q "$RUNNER_TEMP/bun-arm64.zip" -d "$RUNNER_TEMP/bun-arm64"
+          ls -l "$RUNNER_TEMP/bun-arm64/bun-darwin-aarch64/bun"
+
       - name: Build standalone binary
-        run: bun run build
+        shell: bash
+        run: |
+          if [ "${{ matrix.cross }}" = "true" ]; then
+            bun run scripts/build-release.ts --asset "${{ matrix.asset }}" --compile-executable-path "$RUNNER_TEMP/bun-arm64/bun-darwin-aarch64/bun"
+          else
+            bun run build
+          fi
 
       - name: Smoke test binary
+        if: ${{ !matrix.cross }}
         run: bun run smoke:release
+
+      - name: Verify cross-compiled architecture
+        if: matrix.cross
+        run: |
+          file "dist/agy-omp-${{ matrix.asset }}"
+          file "dist/agy-omp-${{ matrix.asset }}" | grep -q "Mach-O 64-bit arm64"
 
       - name: Upload release asset
         uses: actions/upload-artifact@v7

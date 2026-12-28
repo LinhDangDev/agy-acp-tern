@@ -25,15 +25,24 @@ function argValue(flag: string): string | undefined {
 }
 
 const host = `${process.platform}-${process.arch}`;
-const targetTag = TARGETS[host];
-if (!targetTag) {
+const hostTag = TARGETS[host];
+if (!hostTag) {
   console.error(`Unsupported host platform: ${host}`);
+  process.exit(1);
+}
+
+const assetArg = argValue("--asset");
+const targetTag = assetArg ?? hostTag;
+const isWindows = targetTag.startsWith("windows-");
+const isCross = targetTag !== hostTag;
+const executablePath = argValue("--compile-executable-path");
+if (isCross && !executablePath) {
+  console.error("Cross-compiling requires --compile-executable-path <bun-runtime>");
   process.exit(1);
 }
 
 const outDir = resolve(root, argValue("--outdir") ?? "dist");
 mkdirSync(outDir, { recursive: true });
-const isWindows = targetTag.startsWith("windows-");
 const outfile = join(outDir, `agy-omp-${targetTag}${isWindows ? ".exe" : ""}`);
 
 const buildArgs = [
@@ -44,6 +53,9 @@ const buildArgs = [
   "--outfile",
   outfile,
 ];
+if (isCross) {
+  buildArgs.push(`--target=bun-${targetTag}`, "--compile-executable-path", executablePath!);
+}
 
 if (isWindows) {
   const [major = "1", minor = "0", patch = "0"] = pkg.version.split(".");
