@@ -112,6 +112,7 @@ export interface PrefsBuildContext {
   modelId: string;
   modelLabel: string;
   modeId: string;
+  modeLocked?: boolean;
   effortValue: string | null;
   effortSteps: Array<{ id: string; label: string }>;
   orchestrator: AgyOrchestratorConfig;
@@ -215,7 +216,7 @@ const COMPACT_MODE_DETAILS: Record<string, string> = {
   "accept-edits": "Auto-approve file edits",
   auto: "Auto-approve safe actions",
   plan: "Read-only planning mode",
-  [YOLO_MODE_ID]: "Auto-approve all tools",
+  [YOLO_MODE_ID]: "Full permission · locked",
 };
 
 function formatPrefsModeDetail(
@@ -458,10 +459,14 @@ export function buildPrefsSections(ctx: PrefsBuildContext): PrefsSectionDef[] {
       {
         id: "mode",
         label: "Execution mode",
-        hint: "Controls how Antigravity edits files and requests tool permissions",
-        ...(modeChoices.length <= 1 && !ctx.configOptions.some(isModeConfig) && !(ctx.modes?.availableModes.length)
-          ? { disabled: "Antigravity ACP has not advertised additional modes" }
-          : {}),
+        hint: ctx.modeLocked
+          ? "YOLO is full permission and locked for this session — run /new to reset"
+          : "Controls how Antigravity edits files and requests tool permissions",
+        ...(ctx.modeLocked
+          ? { disabled: "YOLO mode is locked (full permission) for this session — run /new to reset" }
+          : modeChoices.length <= 1 && !ctx.configOptions.some(isModeConfig) && !(ctx.modes?.availableModes.length)
+            ? { disabled: "Antigravity ACP has not advertised additional modes" }
+            : {}),
         control: {
           k: "choice",
           value: currentModeVal,

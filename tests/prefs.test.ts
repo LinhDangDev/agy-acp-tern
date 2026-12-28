@@ -205,7 +205,18 @@ describe("Native OMP Prefs Builder", () => {
     const yoloModeRow = yoloRows.find((r) => r.id === "mode");
     if (yoloModeRow?.control.k === "choice") {
       expect(yoloModeRow.control.value).toBe("yolo");
+      expect(
+        yoloModeRow.control.options.find((o) => o.value === "yolo")?.detail,
+      ).toBe("Full permission · locked");
     }
+
+    const lockedYoloRows = getVisiblePrefsRows(
+      { page: "session", query: "", cursor: 0, focus: null },
+      makePrefsContext({ modeId: "yolo", modeLocked: true }),
+    );
+    const lockedYoloModeRow = lockedYoloRows.find((r) => r.id === "mode");
+    expect(lockedYoloModeRow?.disabled).toContain("YOLO mode is locked");
+    expect(lockedYoloModeRow?.hint).toContain("locked for this session");
 
     // Verify ACP extra options exclude duplicate model/mode/thought_level options
     const acpExtraRows = sections[1]?.rows ?? [];

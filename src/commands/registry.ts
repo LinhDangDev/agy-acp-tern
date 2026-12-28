@@ -80,7 +80,7 @@ export const BUILTIN_COMMANDS: Array<{
     shortcut: ["alt", "s"],
   },
   { name: "mode", detail: "Switch execution mode (Default / Accept edits / Auto / Plan / YOLO)", icon: "sliders", instant: true, shortcut: ["alt", "m"] },
-  { name: "yolo", detail: "Toggle YOLO mode (auto-approve all tool permissions)", icon: "bolt", instant: true },
+  { name: "yolo", detail: "Enable YOLO full permission (locked for this session)", icon: "bolt", instant: true },
   { name: "effort", detail: "Switch reasoning effort level (Low / Medium / High / Extra)", icon: "brain", instant: true, shortcut: ["shift", "tab"] },
   { name: "resume", detail: "Browse and resume a previous Antigravity session", icon: "history", instant: true, aliases: ["sessions"] },
   { name: "fork", detail: "Fork current session into a new conversation branch", icon: "branch", instant: true },
@@ -213,11 +213,11 @@ export const COMMAND_FLAGS: Record<string, CommandFlagDef[]> = {
     { flag: "accept-edits", detail: "Auto-approve file edits, confirm commands" },
     { flag: "auto", detail: "Antigravity native auto execution mode" },
     { flag: "plan", detail: "Read-only planning mode" },
-    { flag: "yolo", detail: "Auto-approve all tool permission requests", recommended: true },
+    { flag: "yolo", detail: "Full permission: auto-approve all tools (session-locked)", recommended: true },
   ],
   yolo: [
-    { flag: "on", detail: "Enable YOLO mode (auto-approve all permissions)" },
-    { flag: "off", detail: "Disable YOLO mode and restore previous mode" },
+    { flag: "on", detail: "Enable YOLO full permission (locked for this session)" },
+    { flag: "off", detail: "Locked while ON — run /new to start a fresh session" },
     { flag: "status", detail: "Show current YOLO mode status" },
   ],
 };

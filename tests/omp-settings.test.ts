@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   ensureYoloInSelectOptions,
+  isYoloLockedModeChange,
   pickAutoApproveOption,
   readOmpSettings,
   readSavedMode,
@@ -35,7 +36,7 @@ afterEach(() => {
 });
 
 describe("omp-settings & virtual YOLO helpers", () => {
-  test("atomically persists defaultMode while preserving unrelated UI preferences", () => {
+  test("atomically persists non-YOLO defaultMode while preserving unrelated UI preferences", () => {
     const file = makeTempOmpSettings({
       diffMode: "split",
       showUsage: false,
@@ -44,21 +45,38 @@ describe("omp-settings & virtual YOLO helpers", () => {
 
     expect(readSavedMode(file)).toBeUndefined();
 
-    const saved = saveDefaultMode("yolo", file);
+    const saved = saveDefaultMode("accept-edits", file);
     expect(saved.ok).toBe(true);
-    expect(readSavedMode(file)).toBe("yolo");
+    expect(readSavedMode(file)).toBe("accept-edits");
 
     const disk = JSON.parse(readFileSync(file, "utf8"));
     expect(disk.diffMode).toBe("split");
     expect(disk.showUsage).toBe(false);
     expect(disk.recentCommands).toEqual(["ck:cook"]);
-    expect(disk.defaultMode).toBe("yolo");
+    expect(disk.defaultMode).toBe("accept-edits");
 
     // Merging another UI preference with undefined optional keys must not erase defaultMode
     const uiSave = updateOmpSettings({ foldThinking: true, defaultMode: undefined }, file);
     expect(uiSave.ok).toBe(true);
     expect(readOmpSettings(file).foldThinking).toBe(true);
-    expect(readSavedMode(file)).toBe("yolo");
+    expect(readSavedMode(file)).toBe("accept-edits");
+  });
+
+  test("YOLO full permission is session-only: never persisted and legacy saves are ignored", () => {
+    const file = makeTempOmpSettings({ defaultMode: "auto" });
+
+    const rejected = saveDefaultMode("yolo", file);
+    expect(rejected.ok).toBe(false);
+    expect(rejected.error).toContain("session-only");
+    expect(readSavedMode(file)).toBe("auto");
+
+    // A legacy file that already saved "yolo" must not auto-enter full permission
+    const legacyYolo = makeTempOmpSettings({ defaultMode: "yolo" });
+    expect(readSavedMode(legacyYolo)).toBeUndefined();
+
+    expect(isYoloLockedModeChange(true, "default")).toBe(true);
+    expect(isYoloLockedModeChange(true, "yolo")).toBe(false);
+    expect(isYoloLockedModeChange(false, "default")).toBe(false);
   });
 
   test("resolves XDG_CONFIG_HOME path and migrates legacy settings non-destructively", () => {
@@ -88,17 +106,17 @@ describe("omp-settings & virtual YOLO helpers", () => {
     expect(readSavedMode(xdgTarget, legacyFile)).toBe("auto");
 
     // First write creates parent dirs, migrates legacy keys into XDG target, and leaves legacy intact
-    const writeRes = saveDefaultMode("yolo", xdgTarget, legacyFile);
+    const writeRes = saveDefaultMode("plan", xdgTarget, legacyFile);
     expect(writeRes.ok).toBe(true);
     expect(existsSync(xdgTarget)).toBe(true);
     expect(JSON.parse(readFileSync(xdgTarget, "utf8"))).toEqual({
       diffMode: "split",
-      defaultMode: "yolo",
+      defaultMode: "plan",
     });
     expect(JSON.parse(readFileSync(legacyFile, "utf8")).defaultMode).toBe("auto");
 
     // Subsequent reads use XDG target rather than legacy
-    expect(readSavedMode(xdgTarget, legacyFile)).toBe("yolo");
+    expect(readSavedMode(xdgTarget, legacyFile)).toBe("plan");
   });
 
   test("resolveYoloBackingMode prefers auto > accept-edits > default and skips plan", () => {
