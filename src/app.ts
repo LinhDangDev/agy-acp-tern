@@ -36,6 +36,7 @@ import {
   YOLO_MODE_LABEL,
 } from "./acp/omp-settings.ts";
 import { AcpClient } from "./acp/client.ts";
+import { AGY_OMP_VERSION } from "./version.ts";
 import type {
   AcpAvailableCommand,
   AcpConfigOption,
@@ -380,7 +381,7 @@ export class AgyOmpApp {
         },
         onNoTsp: () => this.handleNoTsp(),
       },
-      { app: "agy", ver: "0.1.0" },
+      { app: "agy", ver: AGY_OMP_VERSION },
     );
 
     this.acp = new AcpClient({

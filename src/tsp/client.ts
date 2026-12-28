@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { diffChildren } from "./differ.ts";
 import { PtyInputParser } from "./parser.ts";
+import { AGY_OMP_VERSION } from "../version.ts";
 import type {
   KeyEvent,
   SurfaceOpenOptions,
@@ -67,7 +68,7 @@ export class TspClient {
     this.surfaceId = surfaceId;
     this.callbacks = callbacks;
     this.appName = options.app ?? "agy";
-    this.appVer = options.ver ?? "0.1.0";
+    this.appVer = options.ver ?? AGY_OMP_VERSION;
     this.onDataBound = (chunk: Buffer) => this.handleStdin(chunk.toString("utf8"));
   }
 
