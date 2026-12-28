@@ -4,8 +4,8 @@ set -eu
 # agy-omp installer for Linux (Ubuntu, Debian, Fedora, ...)
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/LinhDangDev/agy-omp/main/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/LinhDangDev/agy-omp/main/install.sh | sh -s -- --version 1.0.0
+#   curl -fsSL https://raw.githubusercontent.com/LinhDangDev/agy-acp-tern/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/LinhDangDev/agy-acp-tern/main/install.sh | sh -s -- --version 1.0.0
 #
 # Options:
 #   --version <version>  Install a specific release (1.0.0 or v1.0.0) instead of latest
@@ -15,10 +15,10 @@ set -eu
 # Environment:
 #   AGY_OMP_VERSION      Same as --version
 #   AGY_OMP_BIN_DIR      Same as --bin-dir
-#   AGY_OMP_REPO         GitHub repository (default: LinhDangDev/agy-omp)
+#   AGY_OMP_REPO         GitHub repository (default: LinhDangDev/agy-acp-tern)
 #   AGY_OMP_TARGET       Force a release target, e.g. linux-x64 / linux-arm64
 
-REPO="${AGY_OMP_REPO:-LinhDangDev/agy-omp}"
+REPO="${AGY_OMP_REPO:-LinhDangDev/agy-acp-tern}"
 VERSION="${AGY_OMP_VERSION:-latest}"
 BIN_DIR="${AGY_OMP_BIN_DIR:-}"
 
@@ -101,7 +101,7 @@ else
     case "$(uname -s)" in
         Linux) OS_NAME="linux" ;;
         Darwin)
-            fail "prebuilt macOS binaries are not published; build from source: git clone https://github.com/LinhDangDev/agy-omp.git && cd agy-omp && bun link"
+            fail "prebuilt macOS binaries are not published; build from source: git clone https://github.com/LinhDangDev/agy-acp-tern.git agy-omp && cd agy-omp && bun link"
             ;;
         MINGW*|MSYS*|CYGWIN*)
             fail "this installer is for Linux; on Windows run install.ps1"

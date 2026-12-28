@@ -1,10 +1,10 @@
 # agy-omp installer for Windows
 #
 # Usage:
-#   irm https://raw.githubusercontent.com/LinhDangDev/agy-omp/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/LinhDangDev/agy-acp-tern/main/install.ps1 | iex
 #
 # Or with options:
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/LinhDangDev/agy-omp/main/install.ps1))) -Version 1.0.0
+#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/LinhDangDev/agy-acp-tern/main/install.ps1))) -Version 1.0.0
 #
 # Installs agy-omp.exe and agy-acp-omp.exe (the same binary, dispatched by name)
 # into %LOCALAPPDATA%\Programs\agy-omp and adds that folder to the user PATH.
@@ -23,7 +23,7 @@ if ($PSVersionTable.PSVersion -lt [version]"5.1") {
 }
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-$Repo = if ($env:AGY_OMP_REPO) { $env:AGY_OMP_REPO } else { "LinhDangDev/agy-omp" }
+$Repo = if ($env:AGY_OMP_REPO) { $env:AGY_OMP_REPO } else { "LinhDangDev/agy-acp-tern" }
 if (-not $Version) {
     $Version = if ($env:AGY_OMP_VERSION) { $env:AGY_OMP_VERSION } else { "latest" }
 }
