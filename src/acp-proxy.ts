@@ -56,6 +56,7 @@ import type {
 } from "./acp/types.ts";
 import { flattenConfigOptions } from "./acp/types.ts";
 import { CommandRegistry, scanLocalSkills } from "./commands/registry.ts";
+import { AGY_OMP_VERSION } from "./version.ts";
 
 export const ORCH_PRESET_CONFIG_ID = "orchestrator_preset";
 export const ORCH_PLANNER_CONFIG_ID = "orchestrator_planner";
@@ -1526,7 +1527,17 @@ export class AgyAcpProxy {
   }
 }
 
-if (import.meta.main) {
-  const proxy = new AgyAcpProxy();
+export async function runAcpProxy(argv: string[] = process.argv.slice(2)): Promise<void> {
+  if (argv.length > 0 && argv.every((a) => a === "--version" || a === "-v")) {
+    process.stdout.write(`agy-acp-omp ${AGY_OMP_VERSION}\n`);
+    return;
+  }
+  const proxy = new AgyAcpProxy({
+    agyArgs: ["acp", "--process-per-session", ...argv],
+  });
   await proxy.start();
+}
+
+if (import.meta.main) {
+  await runAcpProxy();
 }

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/icon.png" alt="agy-omp icon" width="96">
+</p>
+
 # agy-omp
 
 <p align="center">
@@ -6,6 +10,7 @@
   <a href="https://github.com/LinhDangDev/agy-omp/network/members"><img src="https://img.shields.io/github/forks/LinhDangDev/agy-omp?style=flat-square&logo=github&label=Forks" alt="GitHub forks"></a>
   <a href="https://github.com/LinhDangDev/agy-omp/issues"><img src="https://img.shields.io/github/issues/LinhDangDev/agy-omp?style=flat-square&logo=github&label=Issues" alt="GitHub issues"></a>
   <img src="https://img.shields.io/github/license/LinhDangDev/agy-omp?style=flat-square&label=License" alt="MIT License">
+  <img src="https://img.shields.io/github/v/release/LinhDangDev/agy-omp?style=flat-square&label=Release" alt="Latest release">
   <img src="https://img.shields.io/github/last-commit/LinhDangDev/agy-omp?style=flat-square&logo=github&label=Last%20commit" alt="Last commit">
 </p>
 
@@ -13,13 +18,51 @@ OMP-style **Tern Surface Protocol (TSP)** UI and transparent **ACP stdio proxy**
 
 Uses Tern's native `omp.editor`, `omp.working`, `omp.welcome`, `omp.user`, `omp.assistant`, `omp.thinking`, `omp.run`, `omp.overlay.permission`, `omp.autocomplete`, and `omp.overlay.hotkeys` TSP roles (matching `tern acp` layout, Fold Work, Fold Thinking, `+A -R` diff review, composer-anchored pickers, OSC 7501/9;4 status, SVG logo blob upload, and native IME editing).
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/welcome.png" alt="agy-omp welcome screen inside Tern" width="880">
+</p>
+
+| Markdown, tables & inline SVG | Mode picker with virtual YOLO |
+| --- | --- |
+| <img src="docs/screenshots/chat.png" alt="Markdown reply with a table, code block, and inline SVG" width="440"> | <img src="docs/screenshots/mode-picker.png" alt="Mode picker including the virtual YOLO mode" width="440"> |
+| **Permission approval with diff preview** | **Searchable skills browser** |
+| <img src="docs/screenshots/approval.png" alt="Inline permission approval card with a diff preview" width="440"> | <img src="docs/screenshots/skills.png" alt="Searchable skills browser with preview" width="440"> |
+
 ## Prerequisites
 
-- [Bun](https://bun.sh/) on `PATH`
 - Google Antigravity CLI (`agy`) on `PATH`
 - [Tern](https://stencil.so/tern) terminal
+- [Bun](https://bun.sh/) on `PATH` only when installing from source or developing — prebuilt release binaries bundle their own runtime
 
-## Installation (Cross-Platform)
+## Installation
+
+### Quick install (prebuilt release binaries)
+
+Release binaries are single-file executables for **Windows x64**, **macOS** (Apple Silicon & Intel), and **Linux / Ubuntu** (x64 & arm64). Download them from [Releases](https://github.com/LinhDangDev/agy-omp/releases/latest) or use an installer:
+
+**macOS / Linux**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/LinhDangDev/agy-omp/main/install.sh | sh
+```
+
+**Windows (PowerShell)**
+
+```powershell
+irm https://raw.githubusercontent.com/LinhDangDev/agy-omp/main/install.ps1 | iex
+```
+
+Pin a specific release with `... | sh -s -- --version 1.0.0` (macOS/Linux) or `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/LinhDangDev/agy-omp/main/install.ps1))) -Version 1.0.0` (Windows).
+
+- `install.sh` installs `agy-omp` and the `agy-acp-omp` launcher wrapper into `~/.local/bin` (override with `--bin-dir <dir>`).
+- `install.ps1` installs `agy-omp.exe` and `agy-acp-omp.exe` into `%LOCALAPPDATA%\Programs\agy-omp` (override with `-BinDir`) and adds that folder to your user `PATH`.
+- Both installers verify the download against the release's `SHA256SUMS`.
+
+One binary serves both commands: run it as `agy-omp` for the standalone UI, or as `agy-acp-omp` (or with `AGY_OMP_MODE=proxy`) for the transparent ACP proxy.
+
+### From source (Bun)
 
 ```sh
 git clone https://github.com/LinhDangDev/agy-omp.git
@@ -76,7 +119,7 @@ What the proxy adds on top of `agy acp`:
 
 ### 2. Standalone OMP-style TSP UI (`agy-omp`) + Tern Launcher Plugin
 
-Run `agy-omp` directly in any Tern terminal, or install the Luau launcher & session-recovery plugin (`host.luau` + `window.luau`; requires `bun`, `agy`, and `agy-omp` on `PATH`):
+Run `agy-omp` directly in any Tern terminal, or install the Luau launcher & session-recovery plugin (`host.luau` + `window.luau`; requires `agy` and `agy-omp` on `PATH`):
 
 ```sh
 tern plugin install github.com/LinhDangDev/agy-omp/plugin
@@ -118,6 +161,9 @@ You can bind any preferred shortcuts to these commands in **Settings › Keyboar
 ```sh
 cd agy-omp
 bun test
+bun run typecheck
+bun run build          # build dist/agy-omp-<os>-<arch> for this platform
+bun run smoke:release  # verify --version/--help and agy-acp-omp dispatch
 ```
 
 ## Contributors

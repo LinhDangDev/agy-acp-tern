@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="agy-omp">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#202634"/>
+      <stop offset="0.55" stop-color="#12151d"/>
+      <stop offset="1" stop-color="#090b10"/>
+    </linearGradient>
+    <linearGradient id="stroke" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#cbd5e1"/>
+    </linearGradient>
+    <linearGradient id="spark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7dd3fc"/>
+      <stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="10" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bg)"/>
+  <rect x="24" y="24" width="464" height="464" rx="104" fill="none" stroke="#2f3748" stroke-width="8"/>
+
+  <!-- Antigravity-style arch mark -->
+  <path d="M 150 384 C 214 384 232 330 242 270 C 250 222 252 174 256 152 C 260 174 262 222 270 270 C 280 330 298 384 362 384"
+        fill="none" stroke="url(#stroke)" stroke-width="46" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
+
+  <!-- Tern / OMP spark -->
+  <path d="M 404 106 L 416 142 L 452 154 L 416 166 L 404 202 L 392 166 L 356 154 L 392 142 Z"
+        fill="url(#spark)" filter="url(#glow)"/>
+  <circle cx="448" cy="214" r="9" fill="#7dd3fc"/>
+</svg>
