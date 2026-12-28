@@ -66,7 +66,20 @@ try {
         throw "SHA256SUMS has no entry for $Asset"
     }
     $Expected = (($Line -split '\s+')[0]).ToLowerInvariant()
-    $Actual = (Get-FileHash -Algorithm SHA256 -Path $AssetPath).Hash.ToLowerInvariant()
+    # Use .NET directly instead of Get-FileHash, which may not auto-load when
+    # PowerShell is launched with a minimal PSModulePath (e.g. from Git Bash).
+    $Sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $Stream = [System.IO.File]::OpenRead($AssetPath)
+        try {
+            $HashBytes = $Sha.ComputeHash($Stream)
+        } finally {
+            $Stream.Dispose()
+        }
+    } finally {
+        $Sha.Dispose()
+    }
+    $Actual = (($HashBytes | ForEach-Object { $_.ToString("x2") }) -join "")
     if ($Expected -ne $Actual) {
         throw "Checksum mismatch for ${Asset}: expected $Expected, got $Actual"
     }
