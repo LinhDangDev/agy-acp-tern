@@ -2,6 +2,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { AGY_OMP_VERSION } from "../version.ts";
 import type {
   AcpContentBlock,
+  AcpElicitationCreateParams,
+  AcpElicitationResponse,
   AcpInitializeResult,
   AcpListSessionsResult,
   AcpNewSessionResult,
@@ -26,6 +28,8 @@ export interface AcpClientOptions {
   onPermissionRequest: (
     params: AcpRequestPermissionParams,
   ) => Promise<{ outcome: "selected"; optionId: string } | { outcome: "cancelled" }>;
+  /** Handles structured `ask_question` prompts sent by Antigravity (`elicitation/create`). */
+  onElicitationRequest?: (params: AcpElicitationCreateParams) => Promise<AcpElicitationResponse>;
   onStderr?: (line: string) => void;
   onExit?: (code: number | null) => void;
 }
@@ -97,6 +101,7 @@ export class AcpClient {
           compaction: {},
           configOptions: { boolean: {} },
         },
+        elicitation: { form: {} },
       },
       clientInfo: {
         name: "agy-omp",
@@ -338,6 +343,24 @@ export class AcpClient {
           jsonrpc: "2.0",
           id: req.id,
           result: { outcome },
+        });
+        return;
+      }
+
+      if (req.method === "elicitation/create") {
+        const params = (req.params ?? {}) as AcpElicitationCreateParams;
+        let response: AcpElicitationResponse;
+        try {
+          response = this.opts.onElicitationRequest
+            ? await this.opts.onElicitationRequest(params)
+            : { action: "cancel" };
+        } catch {
+          response = { action: "cancel" };
+        }
+        this.sendJson({
+          jsonrpc: "2.0",
+          id: req.id,
+          result: response,
         });
         return;
       }

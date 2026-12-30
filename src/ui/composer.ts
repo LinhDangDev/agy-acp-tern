@@ -4,6 +4,8 @@ import { type AttachedImage, formatImageMeta, type PastedTextChip } from "../edi
 import type { EditorDecor } from "../editor/state.ts";
 import type { TspNode } from "../tsp/types.ts";
 import type { UiSettings } from "./transcript.ts";
+import { buildSubagentsHud } from "./agents-hub.ts";
+import type { SubagentEntry } from "../subagents.ts";
 
 export interface ComposerContext {
   draftText: string;
@@ -33,6 +35,8 @@ export interface ComposerContext {
   planEntries?: AcpPlanEntry[];
   settings: UiSettings;
   now: number;
+  subagents?: SubagentEntry[];
+  hasAgentKind?: boolean;
 }
 
 export const DRAFT_EDITOR_ID = "dock.composer.line.input";
@@ -274,6 +278,16 @@ export function buildDockRegion(ctx: ComposerContext): TspNode {
         },
       ],
     });
+  }
+
+  // 2c. Pinned subagents HUD (master-worker roster shortcut → Agent Hub)
+  const subagentsHud = buildSubagentsHud({
+    entries: ctx.subagents ?? [],
+    now: ctx.now,
+    hasAgentKind: ctx.hasAgentKind !== false,
+  });
+  if (subagentsHud) {
+    dockChildren.push(subagentsHud);
   }
 
   // 3. Composer card (`dock.composer`, role = "omp.editor", composerPart = "composer")
@@ -632,6 +646,36 @@ export function normalizeEffortLevel(raw: string): string {
   if (low.includes("max")) return "max";
   if (low.includes("high")) return "high";
   return "medium";
+}
+
+const EFFORT_ORDER = [
+  "off",
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "extra",
+  "max",
+  "persistent",
+] as const;
+
+export function effortRank(raw: string): number {
+  const low = raw.trim().toLowerCase();
+  const idx = EFFORT_ORDER.findIndex((name) => name === low);
+  return idx === -1 ? Number.MAX_SAFE_INTEGER : idx;
+}
+
+/** Order effort steps from lowest to highest; unknown levels keep their order at the end. */
+export function sortEffortSteps<T extends { id: string; label: string }>(steps: T[]): T[] {
+  return steps
+    .map((step, index) => ({ step, index }))
+    .sort((a, b) => {
+      const byRank = effortRank(a.step.id) - effortRank(b.step.id);
+      return byRank !== 0 ? byRank : a.index - b.index;
+    })
+    .map(({ step }) => step);
 }
 
 function capitalize(s: string): string {

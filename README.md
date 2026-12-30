@@ -18,6 +18,8 @@ OMP-style **Tern Surface Protocol (TSP)** UI and transparent **ACP stdio proxy**
 
 Uses Tern's native `omp.editor`, `omp.working`, `omp.welcome`, `omp.user`, `omp.assistant`, `omp.thinking`, `omp.run`, `omp.overlay.permission`, `omp.autocomplete`, and `omp.overlay.hotkeys` TSP roles (matching `tern acp` layout, Fold Work, Fold Thinking, `+A -R` diff review, composer-anchored pickers, OSC 7501/9;4 status, SVG logo blob upload, and native IME editing).
 
+**New in v1.1.0:** OMP-style **Agent Hub** (master–worker roster + unified Activity log), **Session Explorer** (fork tree, local full-text session search, folder/time filters), **Git UI** (Split/Unified diff, hunk/line staging, guarded discard, recent-commit diff viewer, commit box), interactive **`ask_question`** popups, and a fixed effort-slider ordering. All of these run locally against Antigravity's existing local store or local `git` commands — no auth, quota, telemetry, or network behavior is changed.
+
 ## Screenshots
 
 <p align="center">
@@ -29,6 +31,18 @@ Uses Tern's native `omp.editor`, `omp.working`, `omp.welcome`, `omp.user`, `omp.
 | <img src="docs/screenshots/chat.png" alt="Markdown reply with a table, code block, and inline SVG" width="440"> | <img src="docs/screenshots/mode-picker.png" alt="Mode picker including the virtual YOLO mode" width="440"> |
 | **Permission approval with diff preview** | **Searchable skills browser** |
 | <img src="docs/screenshots/approval.png" alt="Inline permission approval card with a diff preview" width="440"> | <img src="docs/screenshots/skills.png" alt="Searchable skills browser with preview" width="440"> |
+
+### Agent Hub, Session Explorer & Git UI (new in 1.1)
+
+| Agent Hub — Agents tab | Agent Hub — Activity log |
+| --- | --- |
+| <img src="docs/screenshots/features/agents-tab.png" alt="Agent Hub showing master and subagents with status, task, tools, time and transcript preview" width="440"> | <img src="docs/screenshots/features/agents-activity.png" alt="Agent Hub Activity tab with merged tool events and filter" width="440"> |
+| **Session Explorer — current fork tree** | **Session Explorer — full-text search** |
+| <img src="docs/screenshots/features/session-explorer-tree.png" alt="Session Explorer showing the fork and branch tree around the current session" width="440"> | <img src="docs/screenshots/features/session-explorer-search.png" alt="Session Explorer full-text search with match snippets" width="440"> |
+| **Git UI — working tree & staging** | **Git UI — hunk / line selection** |
+| <img src="docs/screenshots/features/git-main.png" alt="Git UI with staged/changes/recent commits sidebar and split diff" width="440"> | <img src="docs/screenshots/features/git-hunk-lines.png" alt="Git UI hunk and line selection with Stage lines / Discard lines actions" width="440"> |
+| **Git UI — recent commit diff** | |
+| <img src="docs/screenshots/features/git-commit-diff.png" alt="Git UI showing a historical commit patch read-only" width="440"> | |
 
 ### Slash command screens
 
@@ -72,7 +86,7 @@ curl -fsSL https://raw.githubusercontent.com/LinhDangDev/agy-acp-tern/main/insta
 irm https://raw.githubusercontent.com/LinhDangDev/agy-acp-tern/main/install.ps1 | iex
 ```
 
-Pin a specific release with `... | sh -s -- --version 1.0.0` (Linux) or `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/LinhDangDev/agy-acp-tern/main/install.ps1))) -Version 1.0.0` (Windows).
+Pin a specific release with `... | sh -s -- --version 1.1.0` (Linux) or `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/LinhDangDev/agy-acp-tern/main/install.ps1))) -Version 1.1.0` (Windows).
 
 The installers render a styled terminal UI when run interactively: a release/target banner, four numbered steps (`[1/4] Resolving release` → `[4/4] Installing binaries`), a live download progress bar, SHA-256 verification status, installed paths, and a summary with next steps. Set `NO_COLOR=1` or `AGY_OMP_PLAIN=1` for plain output (non-TTY/CI output is always plain).
 
@@ -81,11 +95,11 @@ The installers render a styled terminal UI when run interactively: a release/tar
     agy-omp installer
     OMP-style Antigravity UI + transparent ACP proxy
   +--------------------------------------------------------+
-  release v1.0.0   target agy-omp-linux-x64
+  release v1.1.0   target agy-omp-linux-x64
   bin dir /home/you/.local/bin
 
   [1/4] Resolving release
-  [2/4] Downloading agy-omp-linux-x64 (v1.0.0)
+  [2/4] Downloading agy-omp-linux-x64 (v1.1.0)
     agy-omp [########################----]  86%  81.4 / 94.2 MB
   [3/4] Verifying SHA-256 checksum
     OK  Checksum verified (e894f80fb267...)
@@ -174,6 +188,14 @@ Features & Command Palette (`Ctrl+Shift+P` / `Cmd+K`) commands:
 
 You can bind any preferred shortcuts to these commands in **Settings › Keyboard**.
 
+### Standalone UI additions (v1.1)
+
+- **Agent Hub** (`/agents`, `/hub`, `/subagents`, `Alt+A`, or `Ctrl+A` on an empty prompt): a tree picker with a **Master** row and every Antigravity subagent (`invoke_subagent`) discovered read-only from the local store (`~/.gemini/antigravity-cli/conversation_summaries.db` + brain `transcript_full.jsonl`). Tabs **Agents** / **Activity** (`Tab`), status/kind filters (`Alt+F`), copy (`Ctrl+Y` — agent transcript, master summary, or activity event), `Enter` for full transcript/task/output/detail, and auto-refresh while workers are live. A pinned **Subagents HUD** above the composer shows running/recent workers and opens the hub on click.
+- **Session Explorer** (`/tree`, alias `/explorer`): read-only browser over the local conversation store (`conversation_summaries.db`, FTS5 index, `conversation_parents`). Tabs **Current tree** (fork/branch ancestors, current session, descendant forks with depth badges), **This folder**, **All folders**; full-text session search with snippets, `Alt+T` time filter (`all → 7d → 30d`), preview pane, and `Enter` to resume. Never writes to the database or makes network calls.
+- **Git UI** (`/git`): full-screen local git view with **Staged Changes**, **Changes**, and **Recent commits** sidebar plus Split/Unified diff (Tern's `diff` node). Navigate files/commits with arrows, `Alt+↑/↓` hunks, `Shift+↑/↓` changed lines; `s`/`u` stage/unstage hunk or lines (`git apply --cached`, whole-file fallback for non-modified/untracked files), `a`/`Shift+A` stage/unstage all, `x` twice discards hunk/lines, `Delete` twice discards a file (unstaged only, 5-second confirmation), `v` toggles Split/Unified, `r` refreshes, `c` commits with `Enter`, `Esc`/`q` closes. Recent commits open a read-only `git show` patch; `Space`/`Enter` copies the full hash. Only local `git` commands run.
+- **Interactive `ask_question` popups**: the ACP client advertises form elicitation (`elicitation/create`) and renders Antigravity's structured questions (single-select, multi-select, optional free-form `Other`) in a modal popup; answering sends the selected values back so the turn continues instead of stalling, and `Esc` sends `cancel`.
+- **Effort slider ordering fix**: model-picker effort steps are sorted lowest→highest (`low → medium → high → xhigh`/`extra`), so the fill no longer appears inverted when Antigravity returns options out of order.
+
 ## Slash Commands & Shortcuts (`agy-omp`)
 
 | Command / Key | Action |
@@ -187,6 +209,9 @@ You can bind any preferred shortcuts to these commands in **Settings › Keyboar
 | `/yolo` | Enable virtual **YOLO** full permission (`on` / `status`) — auto-approves all tool permissions and is **locked for this session**; run `/new` (or restart) to reset |
 | `/effort` or `Shift+Tab` / `Alt+T` | Cycle or pick thinking / reasoning effort level (`Low`, `Medium`, `High`, `Extra`) |
 | `/usage` (`/quota`) or `Alt+U` | Fetch on demand and show 5-hour & weekly Google Antigravity account quota usage (also shown in composer bar once fetched) |
+| `/agents` (`/hub`, `/subagents`) or `Alt+A` / `Ctrl+A` (empty prompt) | Agent Hub — master/subagent roster + unified Activity log, status/kind filters (`Alt+F`), copy (`Ctrl+Y`), full transcript preview, live auto-refresh |
+| `/tree` (`/explorer`) | Session Explorer — current fork/branch tree, folder/all-folder sessions, local full-text search, time filter (`Alt+T`), read-only local DB |
+| `/git` | Git UI — Staged/Changes/Recent commits sidebar, Split/Unified diffs, hunk/line stage & discard with confirmation, commit box |
 | `/sessions` (`/resume`) / `/fork` | Browse & resume previous sessions (with folder scope toggle), or fork current conversation |
 | `/new` / `/copy` / `/clear` | Start a new session / Copy last answer (OSC 52) / Clear visible transcript |
 | `/config` (`/settings`) | Open unified settings & ACP config picker (`Ctrl+O` toggles all tool outputs, `Ctrl+T` toggles to-do) |
