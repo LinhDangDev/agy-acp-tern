@@ -221,6 +221,49 @@ export interface AcpRequestPermissionParams {
   options: AcpPermissionOption[];
 }
 
+/** Antigravity asks the user structured questions (ask_question tool) via `elicitation/create`. */
+export interface AcpElicitationOption {
+  const?: string | number | boolean;
+  title?: string;
+  description?: string;
+  [key: string]: unknown;
+}
+
+export interface AcpElicitationProperty {
+  type?: string | string[];
+  title?: string;
+  description?: string;
+  oneOf?: AcpElicitationOption[];
+  anyOf?: AcpElicitationOption[];
+  enum?: Array<string | number | boolean>;
+  items?: AcpElicitationProperty;
+  properties?: Record<string, AcpElicitationProperty>;
+  [key: string]: unknown;
+}
+
+export interface AcpElicitationSchema {
+  type?: string | string[];
+  properties?: Record<string, AcpElicitationProperty>;
+  required?: string[];
+  [key: string]: unknown;
+}
+
+export interface AcpElicitationCreateParams {
+  sessionId?: string;
+  toolCallId?: string;
+  mode?: string;
+  message?: string;
+  requestedSchema?: AcpElicitationSchema | null;
+  [key: string]: unknown;
+}
+
+export type AcpElicitationContentValue = string | string[];
+
+export interface AcpElicitationResponse {
+  action: "accept" | "decline" | "cancel";
+  content?: Record<string, AcpElicitationContentValue>;
+}
+
 export interface AcpPromptResult {
   stopReason: "end_turn" | "max_tokens" | "max_turn_requests" | "refusal" | "cancelled";
 }

@@ -10,6 +10,12 @@ import type { TspNode } from "../tsp/types.ts";
 import { DRAFT_EDITOR_ID, formatCompact } from "./composer.ts";
 import type { DiffHunk } from "./diff-util.ts";
 import { buildPrefsNode, type PrefsBuildContext, type PrefsState } from "./prefs.ts";
+import {
+  getActiveQuestion,
+  isQuestionAnswered,
+  type QuestionPopupState,
+} from "./question-popup.ts";
+import { buildGitOverlay, type GitOverlayState } from "./git-overlay.ts";
 
 export interface PickerScope {
   id: string;
@@ -88,6 +94,7 @@ export interface PickerItemData {
   hint?: string[];
   insertText?: string;
   keepOpen?: boolean;
+  depth?: number;
 }
 
 export interface EffortLevelBar {
@@ -106,7 +113,9 @@ export type ModalPickerKind =
   | "orchestrator-menu"
   | "orchestrator-planner"
   | "orchestrator-executor"
-  | "orchestrator-preset";
+  | "orchestrator-preset"
+  | "agents"
+  | "explorer";
 
 export interface ModalPickerState {
   kind: ModalPickerKind;
@@ -132,6 +141,14 @@ export interface ModalPickerState {
   previewChildren?: TspNode[];
   confirm?: PickerConfirm;
   customActions?: Array<Record<string, unknown>>;
+  detailExpanded?: boolean;
+  agentsTab?: "agents" | "activity";
+  agentsFilter?: "all" | "running" | "done" | "failed";
+  activityKindFilter?: "all" | "tool" | "text" | "thought" | "status";
+  explorerTab?: "tree" | "folder" | "all";
+  explorerTime?: "all" | "7d" | "30d";
+  /** Items are already filtered/searched (e.g. FTS results); skip fuzzy re-filtering. */
+  prefiltered?: boolean;
 }
 
 export interface CompletionPopupState {
@@ -163,6 +180,8 @@ export type ActiveOverlay =
   | { type: "prefs"; state: PrefsState }
   | { type: "context"; data: ContextPanelData }
   | { type: "usage"; data: UsagePanelData }
+  | { type: "question"; state: QuestionPopupState }
+  | { type: "git"; state: GitOverlayState }
   | { type: "help" };
 
 export interface LayerContext {
@@ -239,6 +258,10 @@ export function buildLayerRegion(ctx: LayerContext): TspNode {
     children.push(buildUsageOverlay(ctx.overlay.data));
   } else if (ctx.overlay.type === "picker") {
     children.push(buildModalPicker(ctx.overlay.state));
+  } else if (ctx.overlay.type === "question") {
+    children.push(buildQuestionOverlay(ctx.overlay.state));
+  } else if (ctx.overlay.type === "git") {
+    children.push(buildGitOverlay(ctx.overlay.state));
   } else if (ctx.overlay.type === "help") {
     children.push(buildHelpOverlay(ctx.acpCommands ?? []));
   } else if (
@@ -253,6 +276,358 @@ export function buildLayerRegion(ctx: LayerContext): TspNode {
     id: "layer",
     k: "col",
     c: children,
+  };
+}
+
+function buildQuestionOverlay(state: QuestionPopupState): TspNode {
+  const qIdx = state.activeIndex;
+  const q = getActiveQuestion(state);
+  const ans = state.answers[qIdx] ?? { selected: [] };
+
+  const headerRowChildren: TspNode[] = [
+    {
+      id: "layer.question.head.icon",
+      k: "icon",
+      p: { name: "help", key: "icon", tone: "accent" },
+    },
+    {
+      id: "layer.question.head.title",
+      k: "text",
+      p: {
+        key: "title",
+        spans: [
+          {
+            t:
+              state.questions.length > 1
+                ? `Question ${qIdx + 1} of ${state.questions.length}`
+                : "Choose an option",
+            s: "strong",
+          },
+        ],
+      },
+    },
+    {
+      id: "layer.question.head.fill",
+      k: "spacer",
+      p: { grow: 1, key: "fill" },
+    },
+    {
+      id: "layer.question.head.kind",
+      k: "badge",
+      p: {
+        key: "kind",
+        text: q.multiSelect ? "Multi-select" : "Single select",
+        tone: q.multiSelect ? "warning" : "info",
+      },
+    },
+  ];
+
+  const bodyChildren: TspNode[] = [
+    {
+      id: "layer.question.head",
+      k: "row",
+      p: { align: "center", gap: "sm", key: "head" },
+      c: headerRowChildren,
+    },
+  ];
+
+  // Question tabs when multiple questions are presented together
+  if (state.questions.length > 1) {
+    const tabNodes: TspNode[] = state.questions.map((_, idx) => {
+      const active = idx === qIdx;
+      const done = isQuestionAnswered(state, idx);
+      return {
+        id: `layer.question.tabs.${idx}`,
+        k: "row",
+        p: {
+          align: "center",
+          gap: "xs",
+          key: `tab-${idx}`,
+          role: "omp.btn",
+          tone: active ? "accent" : done ? "success" : "muted",
+          actions: { click: `q-tab:${idx}` },
+        },
+        c: [
+          {
+            id: `layer.question.tabs.${idx}.lbl`,
+            k: "text",
+            p: {
+              key: "lbl",
+              spans: [{ t: `${done ? "✓ " : ""}Q${idx + 1}`, s: active ? "strong" : undefined }],
+            },
+          },
+        ],
+      };
+    });
+
+    bodyChildren.push({
+      id: "layer.question.tabs",
+      k: "row",
+      p: { align: "center", gap: "sm", key: "tabs", wrap: true },
+      c: tabNodes,
+    });
+  }
+
+  bodyChildren.push({
+    id: "layer.question.prompt",
+    k: "md",
+    p: {
+      key: "prompt",
+      text: q.question,
+      role: "omp.ask.question",
+    },
+  });
+
+  const optionNodes: TspNode[] = q.options.map((opt, idx) => {
+    const isSelected = ans.selected.includes(idx);
+    const isCursor = state.cursorIndex === idx;
+    const marker = q.multiSelect
+      ? isSelected
+        ? "☑"
+        : "☐"
+      : isSelected
+        ? "◉"
+        : "○";
+
+    const rowKids: TspNode[] = [
+      {
+        id: `layer.question.opt.${idx}.key`,
+        k: "kbd",
+        p: { keys: [String(opt.index)], key: "key" },
+      },
+      {
+        id: `layer.question.opt.${idx}.mark`,
+        k: "text",
+        p: {
+          key: "mark",
+          spans: [{ t: marker, s: isSelected ? "accent" : "dim" }],
+        },
+      },
+      {
+        id: `layer.question.opt.${idx}.label`,
+        k: "text",
+        p: {
+          key: "label",
+          grow: 1,
+          wrap: "word",
+          spans: [
+            {
+              t: opt.label,
+              ...(isCursor || isSelected ? { s: "strong" } : {}),
+            },
+          ],
+        },
+      },
+    ];
+
+    if (opt.recommended) {
+      rowKids.push({
+        id: `layer.question.opt.${idx}.rec`,
+        k: "badge",
+        p: { key: "rec", text: "Recommended", tone: "success" },
+      });
+    }
+
+    return {
+      id: `layer.question.opt.${idx}`,
+      k: "row",
+      p: {
+        align: "center",
+        gap: "sm",
+        key: `opt-${idx}`,
+        role: isCursor ? "omp.ask.option.active" : "omp.ask.option",
+        ...(isCursor ? { tone: "accent" } : isSelected ? { tone: "info" } : {}),
+        actions: { click: `q-pick:${idx}` },
+      },
+      c: rowKids,
+    };
+  });
+
+  // Final "Other" custom text option (only when the elicitation schema offers it)
+  if (q.otherKey) {
+    const otherIdx = q.options.length;
+    const otherCursor = state.cursorIndex === otherIdx;
+    const otherSelected = Boolean(ans.customText && ans.customText.trim().length > 0);
+    const otherLabel = state.editingCustom
+      ? `Type custom answer: ${state.customDraft}▏`
+      : otherSelected
+        ? `Other: ${ans.customText}`
+        : "Other — type custom answer…";
+
+    optionNodes.push({
+      id: `layer.question.opt.${otherIdx}`,
+      k: "row",
+      p: {
+        align: "center",
+        gap: "sm",
+        key: `opt-${otherIdx}`,
+        role: otherCursor || state.editingCustom ? "omp.ask.option.active" : "omp.ask.option",
+        ...(otherCursor || state.editingCustom ? { tone: "accent" } : {}),
+        actions: { click: "q-other" },
+      },
+      c: [
+        {
+          id: `layer.question.opt.${otherIdx}.key`,
+          k: "kbd",
+          p: { keys: [String(otherIdx + 1)], key: "key" },
+        },
+        {
+          id: `layer.question.opt.${otherIdx}.mark`,
+          k: "text",
+          p: {
+            key: "mark",
+            spans: [
+              { t: otherSelected || state.editingCustom ? "✎" : "○", s: otherSelected ? "accent" : "dim" },
+            ],
+          },
+        },
+        {
+          id: `layer.question.opt.${otherIdx}.label`,
+          k: "text",
+          p: {
+            key: "label",
+            grow: 1,
+            wrap: "word",
+            spans: [
+              {
+                t: otherLabel,
+                ...(state.editingCustom || otherSelected ? { s: "strong" } : { s: "muted" }),
+              },
+            ],
+          },
+        },
+      ],
+    });
+  }
+
+  bodyChildren.push({
+    id: "layer.question.options",
+    k: "col",
+    p: { gap: "xs", key: "options" },
+    c: optionNodes,
+  });
+
+  const footChildren: TspNode[] = [
+    {
+      id: "layer.question.foot.dismiss",
+      k: "row",
+      p: {
+        align: "center",
+        gap: "xs",
+        key: "dismiss",
+        role: "omp.btn",
+        title: "Dismiss (Antigravity continues without this answer)  escape",
+        actions: { click: "q-dismiss" },
+      },
+      c: [
+        { id: "layer.question.foot.dismiss.label", k: "text", p: { text: "Dismiss", key: "label" } },
+        { id: "layer.question.foot.dismiss.keys", k: "kbd", p: { keys: ["escape"], key: "keys" } },
+      ],
+    },
+    { id: "layer.question.foot.fill", k: "spacer", p: { grow: 1, key: "fill" } },
+  ];
+
+  if (state.questions.length > 1) {
+    footChildren.push(
+      {
+        id: "layer.question.foot.prev",
+        k: "row",
+        p: {
+          align: "center",
+          gap: "xs",
+          key: "prev",
+          role: "omp.btn",
+          actions: { click: "q-prev" },
+        },
+        c: [
+          { id: "layer.question.foot.prev.keys", k: "kbd", p: { keys: ["left"], key: "keys" } },
+          { id: "layer.question.foot.prev.label", k: "text", p: { text: "Prev", key: "label" } },
+        ],
+      },
+      {
+        id: "layer.question.foot.next",
+        k: "row",
+        p: {
+          align: "center",
+          gap: "xs",
+          key: "next",
+          role: "omp.btn",
+          actions: { click: "q-next" },
+        },
+        c: [
+          { id: "layer.question.foot.next.label", k: "text", p: { text: "Next", key: "label" } },
+          { id: "layer.question.foot.next.keys", k: "kbd", p: { keys: ["right"], key: "keys" } },
+        ],
+      },
+    );
+  }
+
+  if (q.multiSelect && !state.editingCustom) {
+    footChildren.push({
+      id: "layer.question.foot.toggle",
+      k: "row",
+      p: {
+        align: "center",
+        gap: "xs",
+        key: "toggle",
+        role: "omp.btn",
+        actions: { click: `q-pick:${state.cursorIndex}` },
+      },
+      c: [
+        { id: "layer.question.foot.toggle.label", k: "text", p: { text: "Toggle", key: "label" } },
+        { id: "layer.question.foot.toggle.keys", k: "kbd", p: { keys: ["space"], key: "keys" } },
+      ],
+    });
+  }
+
+  const submitText = state.editingCustom
+    ? "Save & continue"
+    : state.questions.length > 1 && qIdx < state.questions.length - 1
+      ? "Confirm & Submit All"
+      : "Submit Answer";
+
+  footChildren.push({
+    id: "layer.question.foot.submit",
+    k: "row",
+    p: {
+      align: "center",
+      gap: "xs",
+      key: "submit",
+      role: "omp.btn",
+      tone: "accent",
+      actions: { click: "q-submit" },
+    },
+    c: [
+      { id: "layer.question.foot.submit.label", k: "text", p: { text: submitText, key: "label" } },
+      { id: "layer.question.foot.submit.keys", k: "kbd", p: { keys: ["enter"], key: "keys" } },
+    ],
+  });
+
+  return {
+    id: "layer.question",
+    k: "overlay",
+    p: {
+      anchor: "bottom",
+      size: "lg",
+      modal: true,
+      key: "question",
+      role: "omp.overlay.question",
+      foot: "layer.question.foot",
+    },
+    c: [
+      {
+        id: "layer.question.body",
+        k: "col",
+        p: { gap: "md", key: "body" },
+        c: bodyChildren,
+      },
+      {
+        id: "layer.question.foot",
+        k: "row",
+        p: { align: "center", gap: "sm", key: "foot", role: "omp.actions" },
+        c: footChildren,
+      },
+    ],
   };
 }
 
@@ -676,6 +1051,10 @@ export function pickerNodeId(kind: ModalPickerKind): string {
       return "layer.config-option";
     case "skills":
       return "layer.skills";
+    case "agents":
+      return "layer.agents";
+    case "explorer":
+      return "layer.explorer";
     case "effort":
       return "layer.effort";
     default:
@@ -692,14 +1071,21 @@ export function filterPickerItems(state: ModalPickerState): PickerItemData[] {
   });
 }
 
-function buildModalPicker(state: ModalPickerState): TspNode {
-  const scopedItems = filterPickerItems(state);
-  const matched = fuzzyMatch(
-    scopedItems,
+export function matchPickerItems(state: ModalPickerState) {
+  const scoped = filterPickerItems(state);
+  if (state.prefiltered) {
+    return scoped.map((item) => ({ item, hits: [] as Array<[number, number]> }));
+  }
+  return fuzzyMatch(
+    scoped,
     state.query,
     (it) => `${it.label} ${it.detail ?? ""}`,
     120,
   );
+}
+
+function buildModalPicker(state: ModalPickerState): TspNode {
+  const matched = matchPickerItems(state);
 
   const hitsById: Record<string, Array<[number, number]>> = {};
   const items = matched.map((m) => {
@@ -719,6 +1105,7 @@ function buildModalPicker(state: ModalPickerState): TspNode {
       ...(m.item.disabled !== undefined ? { disabled: m.item.disabled } : {}),
       ...(m.item.facts ? { facts: m.item.facts } : {}),
       ...(m.item.mono ? { mono: true } : {}),
+      ...(m.item.depth !== undefined ? { depth: m.item.depth } : {}),
     };
   });
 
@@ -762,21 +1149,27 @@ function buildModalPicker(state: ModalPickerState): TspNode {
   const isConfig = state.kind === "config";
   const isMode = state.kind === "mode";
   const isSkills = state.kind === "skills";
+  const isAgents = state.kind === "agents";
+  const isExplorer = state.kind === "explorer";
 
   const icon =
-    state.kind === "model" || state.kind.startsWith("orchestrator-")
-      ? "cpu"
-      : isSessions
-        ? "history"
-        : isConfig
-          ? "gear"
-          : state.kind === "effort"
-            ? "brain"
-            : isSkills
-              ? "layers"
-              : isMode
-                ? "list"
-                : "sliders";
+    isAgents
+      ? "agents"
+      : isExplorer
+        ? "tree"
+        : state.kind === "model" || state.kind.startsWith("orchestrator-")
+        ? "cpu"
+        : isSessions
+          ? "history"
+          : isConfig
+            ? "gear"
+            : state.kind === "effort"
+              ? "brain"
+              : isSkills
+                ? "layers"
+                : isMode
+                  ? "list"
+                  : "sliders";
 
   const columns: PickerColumn[] = state.columns
     ? state.columns
@@ -804,17 +1197,33 @@ function buildModalPicker(state: ModalPickerState): TspNode {
             {
               id: "use",
               keys: ["enter"],
-              label: isMode ? "Switch" : isConfig ? "Change" : isSkills ? "Insert" : "Select",
+              label: isAgents
+                ? state.detailExpanded
+                  ? "Less detail"
+                  : "Details"
+                : isExplorer
+                  ? "Resume"
+                  : isMode
+                    ? "Switch"
+                    : isConfig
+                      ? "Change"
+                      : isSkills
+                        ? "Insert"
+                        : "Select",
               primary: true,
             },
             { end: true, id: "close", keys: ["esc"], label: "Close" },
           ];
 
-  const empty = isSessions
-    ? state.allFolders
-      ? "No sessions found"
-      : "No sessions in this folder"
-    : `No ${state.noun}`;
+  const empty = isAgents
+    ? "No subagents in this session"
+    : isExplorer
+      ? "No matching sessions"
+      : isSessions
+        ? state.allFolders
+          ? "No sessions found"
+          : "No sessions in this folder"
+        : `No ${state.noun}`;
 
   const hasPreview = Boolean(state.previewMode && state.previewMode !== "none");
 
@@ -822,8 +1231,8 @@ function buildModalPicker(state: ModalPickerState): TspNode {
     key,
     icon,
     noun: state.noun,
-    placeholder: `Search ${state.noun}…`,
-    layout: isSessions ? "cards" : "rows",
+    placeholder: isExplorer ? "Search sessions…" : `Search ${state.noun}…`,
+    layout: isAgents || (isExplorer && state.explorerTab === "tree") ? "tree" : isSessions ? "cards" : "rows",
     state: state.loading ? "loading" : state.error ? "error" : "ready",
     ...(state.error ? { message: state.error } : {}),
     items,
@@ -833,7 +1242,7 @@ function buildModalPicker(state: ModalPickerState): TspNode {
     query: state.query,
     current: state.currentId ? [state.currentId] : [],
     empty,
-    total: scopedItems.length,
+    total: filterPickerItems(state).length,
     actions,
     size: isComposerAnchored ? "md" : "lg",
     ...(isComposerAnchored
@@ -1400,6 +1809,7 @@ function buildHelpOverlay(acpCommands: AcpAvailableCommand[]): TspNode {
     hotkeyRow("12", [{ s: "key", t: "?" }], "Show these shortcuts (empty prompt)"),
     hotkeyRow("13", [{ s: "key", t: "ctrl+c" }], "Clear the draft / stop / exit (twice)"),
     hotkeyRow("14", [{ s: "key", t: "ctrl+d" }], "Exit (empty prompt)"),
+    hotkeyRow("15", [{ s: "key", t: "alt+a" }], "Open / close Agent Hub (or Ctrl+A on empty prompt)"),
   ];
 
   const sessionCmdRows = [
@@ -1417,8 +1827,11 @@ function buildHelpOverlay(acpCommands: AcpAvailableCommand[]): TspNode {
     cmdRow("11", "/fork", "Fork this chat into a new session"),
     cmdRow("12", "/copy", "Copy the last answer"),
     cmdRow("13", "/clear", "Clear visible transcript"),
-    cmdRow("14", "/help", "Keys and commands"),
-    cmdRow("15", "/quit", "Leave the chat"),
+    cmdRow("14", "/agents", "Agent Hub — master/subagent roster + activity log"),
+    cmdRow("15", "/tree", "Session Explorer — fork tree, search & time filter"),
+    cmdRow("16", "/git", "Git UI — diffs, hunk/line stage, commits"),
+    cmdRow("17", "/help", "Keys and commands"),
+    cmdRow("18", "/quit", "Leave the chat"),
   ];
 
   const groups: TspNode[] = [

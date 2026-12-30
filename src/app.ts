@@ -42,6 +42,8 @@ import type {
   AcpAvailableCommand,
   AcpConfigOption,
   AcpContentBlock,
+  AcpElicitationCreateParams,
+  AcpElicitationResponse,
   AcpLegacyModelState,
   AcpNewSessionResult,
   AcpPermissionOption,
@@ -74,7 +76,7 @@ import { type FileEntry, fuzzyMatch, getFileIconName, scanWorkspaceFiles } from 
 import { EditorState } from "./editor/state.ts";
 import { TspClient } from "./tsp/client.ts";
 import type { KeyEvent, TspEvent, TspNode } from "./tsp/types.ts";
-import { buildDockRegion, DRAFT_EDITOR_ID, normalizeEffortLevel } from "./ui/composer.ts";
+import { buildDockRegion, DRAFT_EDITOR_ID, normalizeEffortLevel, sortEffortSteps } from "./ui/composer.ts";
 import { buildDiffHunks } from "./ui/diff-util.ts";
 import {
   type ActiveOverlay,
@@ -87,6 +89,7 @@ import {
   type ContextPanelData,
   type EffortLevelBar,
   filterPickerItems,
+  matchPickerItems,
   type ModalPickerState,
   type PermissionOverlayData,
   type PickerItemData,
@@ -116,6 +119,80 @@ import {
   type TranscriptItem,
   type UiSettings,
 } from "./ui/transcript.ts";
+import {
+  applyQuestionOptionAction,
+  buildElicitationAcceptContent,
+  commitCustomQuestionAnswer,
+  createQuestionPopupState,
+  getActiveQuestion,
+  type InteractiveQuestion,
+  type QuestionPopupState,
+  questionsFromElicitationSchema,
+} from "./ui/question-popup.ts";
+import {
+  addSubagentLaunch,
+  discoverSubagents,
+  type SubagentEntry,
+  type SubagentLaunch,
+} from "./subagents.ts";
+import {
+  ACTIVITY_KIND_FILTERS,
+  AGENT_STATUS_FILTERS,
+  buildActivityCopyText,
+  buildActivityPreviewNodes,
+  buildAgentActivity,
+  buildAgentActivityItems,
+  buildAgentHubItems,
+  buildAgentPreviewNodes,
+  buildAgentTranscriptText,
+  buildMasterSummaryText,
+  filterAgentActivity,
+  filterSubagentsByStatus,
+  type AgentActivityEntry,
+  type AgentActivityKindFilter,
+  type AgentHubMasterInfo,
+  type AgentStatusFilter,
+} from "./ui/agents-hub.ts";
+import {
+  applyGitPatch,
+  buildPartialPatch,
+  canPartiallyStage,
+  commitGit,
+  discardGitFile,
+  readGitCommitDiff,
+  readGitCommits,
+  readGitDiff,
+  readGitSnapshot,
+  stageAllGit,
+  stageGitPath,
+  unstageAllGit,
+  unstageGitPath,
+  type GitFileArea,
+  type GitFileEntry,
+  type GitOpResult,
+} from "./git.ts";
+import {
+  createGitOverlayState,
+  parseGitItemIndex,
+  parseGitLogIndex,
+  type GitDiscardPending,
+  type GitOverlayState,
+} from "./ui/git-overlay.ts";
+import {
+  listSessionSummaries,
+  listSessionTree,
+  type SessionSummary,
+  type SessionTreeRelation,
+} from "./session-store.ts";
+import {
+  SESSION_TIME_RANGES,
+  buildExplorerSearchHint,
+  buildSessionExplorerItems,
+  buildSessionPreviewNodes,
+  buildSessionTreeItems,
+  sessionRangeLabel,
+  sinceMsForSessionRange,
+} from "./ui/session-explorer.ts";
 
 export interface AppLaunchOptions {
   cwd: string;
@@ -246,6 +323,12 @@ interface PendingPermission {
   resolve: (res: { outcome: "selected"; optionId: string } | { outcome: "cancelled" }) => void;
 }
 
+interface PendingElicitation {
+  params: AcpElicitationCreateParams;
+  questions: InteractiveQuestion[];
+  resolve: (res: AcpElicitationResponse) => void;
+}
+
 interface QueuedPrompt {
   text: string;
   displayText?: string;
@@ -341,6 +424,17 @@ export class AgyOmpApp {
   private imageSeq = 0;
   private pasteSeq = 0;
   private pendingPermission: PendingPermission | null = null;
+  private activeElicitation: PendingElicitation | null = null;
+  private elicitationQueue: PendingElicitation[] = [];
+  private subagents: SubagentEntry[] = [];
+  private subagentLaunches: SubagentLaunch[] = [];
+  private subagentPoll: ReturnType<typeof setInterval> | null = null;
+  private subagentSignature = "";
+  private agentsActivity: AgentActivityEntry[] = [];
+  private explorerEntries = new Map<
+    string,
+    { summary: SessionSummary; depth?: number; relation?: SessionTreeRelation }
+  >();
 
   // UI overlays & completion
   private overlay: ActiveOverlay = { type: "none" };
@@ -394,6 +488,7 @@ export class AgyOmpApp {
       addDirs: opts.addDirs,
       onSessionUpdate: (sid, update) => this.handleSessionUpdate(sid, update),
       onPermissionRequest: (params) => this.handlePermissionRequest(params),
+      onElicitationRequest: (params) => this.handleElicitationRequest(params),
       onStderr: (line) => this.handleAcpStderr(line),
       onExit: (code) => {
         if (!this.disposed) {
@@ -489,6 +584,7 @@ export class AgyOmpApp {
       this.syncPaneRecoveryState();
       this.connecting = false;
       this.connectionError = null;
+      this.refreshSubagents();
 
       if (this.opts.initialModel) {
         await this.selectModel(this.opts.initialModel, false).catch(() => {});
@@ -525,6 +621,7 @@ export class AgyOmpApp {
       clearTimeout(this.toastTimer);
       this.toastTimer = null;
     }
+    this.stopSubagentPolling();
     if (this.pendingPermission) {
       this.pendingPermission.resolve({ outcome: "cancelled" });
       this.pendingPermission = null;
@@ -862,7 +959,7 @@ export class AgyOmpApp {
       const flat = flattenConfigOptions(opt.options);
       if (flat.length > 0) {
         return {
-          steps: flat.map((o) => ({ id: o.value, label: o.name })),
+          steps: sortEffortSteps(flat.map((o) => ({ id: o.value, label: o.name }))),
           value: String(opt.currentValue),
         };
       }
@@ -874,10 +971,11 @@ export class AgyOmpApp {
         m.modelId.startsWith(`${base}-`),
       );
       if (siblings.length > 1) {
-        const steps = siblings.map((m) => {
+        const rawSteps = siblings.map((m) => {
           const lvl = m.modelId.slice(base.length + 1);
           return { id: lvl, label: capitalize(lvl) };
         });
+        const steps = sortEffortSteps(rawSteps);
         return {
           steps,
           value: normalizeEffortLevel(this.getEffortLabel() ?? steps[0]!.id),
@@ -1309,6 +1407,21 @@ export class AgyOmpApp {
     if (tool.status === "in_progress" || tool.status === "pending") {
       this.workingLabel = tool.title || "Running tool";
     }
+
+    if (tool.name === "invoke_subagent") {
+      const raw = data.rawInput ?? tool.rawInput;
+      const nextLaunches = addSubagentLaunch(
+        this.subagentLaunches,
+        data.toolCallId,
+        raw,
+        tool.startedAt,
+      );
+      if (nextLaunches !== this.subagentLaunches) {
+        this.subagentLaunches = nextLaunches;
+        this.ensureSubagentPolling();
+        this.refreshSubagents();
+      }
+    }
   }
 
   private handlePermissionRequest(
@@ -1427,6 +1540,1233 @@ export class AgyOmpApp {
     this.emitProgramStatus("working");
     this.syncFocus();
     this.scheduleRender();
+  }
+
+  private handleElicitationRequest(params: AcpElicitationCreateParams): Promise<AcpElicitationResponse> {
+    const questions = questionsFromElicitationSchema(params.requestedSchema);
+    const { promise, resolve } = Promise.withResolvers<AcpElicitationResponse>();
+    this.elicitationQueue.push({ params, questions, resolve });
+    this.presentNextElicitation();
+    return promise;
+  }
+
+  private presentNextElicitation(): void {
+    if (this.activeElicitation) return;
+    while (this.elicitationQueue.length > 0) {
+      const next = this.elicitationQueue.shift()!;
+      if (next.questions.length === 0) {
+        next.resolve({ action: "cancel" });
+        continue;
+      }
+      this.activeElicitation = next;
+      this.overlay = { type: "question", state: createQuestionPopupState(next.questions) };
+      this.workingLabel = "Waiting for your answer";
+      this.emitProgramStatus("blocked");
+      this.syncFocus();
+      this.scheduleRender();
+      return;
+    }
+  }
+
+  private finishElicitation(response: AcpElicitationResponse): void {
+    const active = this.activeElicitation;
+    if (!active) return;
+    this.activeElicitation = null;
+    if (this.overlay.type === "question") {
+      this.overlay = { type: "none" };
+    }
+    active.resolve(response);
+    if (this.busy) {
+      this.workingLabel = "Working";
+      this.emitProgramStatus("working");
+    } else {
+      this.emitProgramStatus("done");
+    }
+    this.syncFocus();
+    this.scheduleRender();
+    this.presentNextElicitation();
+  }
+
+  private submitQuestionPopup(state: QuestionPopupState): void {
+    this.finishElicitation({
+      action: "accept",
+      content: buildElicitationAcceptContent(state),
+    });
+  }
+
+  private switchQuestion(state: QuestionPopupState, targetIndex: number): void {
+    const count = state.questions.length;
+    if (count === 0) return;
+    const nextIdx = ((targetIndex % count) + count) % count;
+    const nextQ = state.questions[nextIdx]!;
+    const saved = state.answers[nextIdx]?.selected[0];
+    const rec = nextQ.options.findIndex((o) => o.recommended);
+    state.activeIndex = nextIdx;
+    state.cursorIndex = saved ?? (rec >= 0 ? rec : 0);
+    state.editingCustom = false;
+  }
+
+  private pickQuestionOption(state: QuestionPopupState, optionIdx: number): void {
+    const res = applyQuestionOptionAction(state, optionIdx);
+    if (res.submitNow) {
+      this.submitQuestionPopup(res.state);
+    } else {
+      this.overlay = { type: "question", state: res.state };
+      this.scheduleRender();
+    }
+  }
+
+  private handleQuestionPopupKey(state: QuestionPopupState, key: KeyEvent): void {
+    const q = getActiveQuestion(state);
+    const hasOther = Boolean(q.otherKey);
+    const optionCount = q.options.length + (hasOther ? 1 : 0); // last row = Other
+
+    if (state.editingCustom) {
+      if (key.name === "escape") {
+        state.editingCustom = false;
+        this.scheduleRender();
+        return;
+      }
+      if (key.name === "enter") {
+        const res = commitCustomQuestionAnswer(state);
+        if (res.submitNow) {
+          this.submitQuestionPopup(res.state);
+        } else {
+          this.overlay = { type: "question", state: res.state };
+          this.scheduleRender();
+        }
+        return;
+      }
+      if (key.name === "backspace") {
+        state.customDraft = state.customDraft.slice(0, -1);
+        this.scheduleRender();
+        return;
+      }
+      if (key.text && !key.ctrl && !key.alt && !key.meta) {
+        state.customDraft += key.text;
+        this.scheduleRender();
+      }
+      return;
+    }
+
+    if (key.name === "escape") {
+      this.finishElicitation({ action: "cancel" });
+      return;
+    }
+
+    if (key.name === "up" || (key.ctrl && key.name === "p")) {
+      state.cursorIndex = (state.cursorIndex - 1 + optionCount) % optionCount;
+      this.scheduleRender();
+      return;
+    }
+    if (key.name === "down" || (key.ctrl && key.name === "n")) {
+      state.cursorIndex = (state.cursorIndex + 1) % optionCount;
+      this.scheduleRender();
+      return;
+    }
+
+    if (
+      state.questions.length > 1 &&
+      (key.name === "left" || key.name === "right" || key.name === "tab")
+    ) {
+      const delta = key.name === "left" || (key.name === "tab" && key.shift) ? -1 : 1;
+      this.switchQuestion(state, state.activeIndex + delta);
+      this.scheduleRender();
+      return;
+    }
+
+    if (key.name === "space" && q.multiSelect && state.cursorIndex < q.options.length) {
+      this.pickQuestionOption(state, state.cursorIndex);
+      return;
+    }
+
+    if (key.text && /^[1-9]$/.test(key.text)) {
+      const idx = Number.parseInt(key.text, 10) - 1;
+      if (idx >= 0 && idx < optionCount) {
+        this.pickQuestionOption(state, idx);
+      }
+      return;
+    }
+
+    if (key.name === "enter") {
+      if (hasOther && state.cursorIndex === q.options.length) {
+        const res = applyQuestionOptionAction(state, q.options.length);
+        this.overlay = { type: "question", state: res.state };
+        this.scheduleRender();
+        return;
+      }
+      if (!q.multiSelect) {
+        this.pickQuestionOption(state, state.cursorIndex);
+        return;
+      }
+      // Multi-select: Enter advances to the next question, or submits on the last one.
+      if (state.activeIndex < state.questions.length - 1) {
+        this.switchQuestion(state, state.activeIndex + 1);
+        this.scheduleRender();
+      } else {
+        this.submitQuestionPopup(state);
+      }
+    }
+  }
+
+  private buildAgentMasterInfo(): AgentHubMasterInfo {
+    return {
+      sessionId: this.sessionId ?? "",
+      ...(this.opts.cwd ? { cwd: this.opts.cwd } : {}),
+      modelLabel: this.getModelLabel(),
+      modeLabel: this.getModeLabel(),
+      busy: this.busy,
+      workingLabel: this.workingLabel,
+      turnStartedAt: this.turnStartedAt,
+      toolCount: this.toolsByCallId.size,
+    };
+  }
+
+  private ensureSubagentPolling(): void {
+    if (this.subagentPoll || this.disposed) return;
+    this.subagentPoll = setInterval(() => this.refreshSubagents(), 700);
+  }
+
+  private stopSubagentPolling(): void {
+    if (!this.subagentPoll) return;
+    clearInterval(this.subagentPoll);
+    this.subagentPoll = null;
+  }
+
+  private resetSubagents(): void {
+    this.stopSubagentPolling();
+    this.subagents = [];
+    this.subagentLaunches = [];
+    this.subagentSignature = "";
+  }
+
+  private rebuildAgentsHubState(state: ModalPickerState): void {
+    const now = Date.now();
+    const master = this.buildAgentMasterInfo();
+    const entries = this.subagents;
+    const tab = state.agentsTab ?? (state.tab === "activity" ? "activity" : "agents");
+    state.agentsTab = tab;
+    state.tabs = [
+      { id: "agents", label: "Agents" },
+      { id: "activity", label: "Activity" },
+    ];
+    state.tab = tab;
+    const statusFilter: AgentStatusFilter = state.agentsFilter ?? "all";
+    const kindFilter: AgentActivityKindFilter = state.activityKindFilter ?? "all";
+    state.agentsFilter = statusFilter;
+    state.activityKindFilter = kindFilter;
+
+    if (tab === "activity") {
+      const allActivity = buildAgentActivity(entries, master, now);
+      this.agentsActivity = allActivity;
+      const filtered = filterAgentActivity(allActivity, kindFilter);
+      state.items = buildAgentActivityItems(filtered, now);
+      state.columns = [{ id: "when", head: "Ago", format: "elapsed" }];
+      state.noun = "activity";
+      const filterText = kindFilter === "all" ? "" : ` · ${kindFilter}`;
+      state.subtitle = `${filtered.length} event${filtered.length === 1 ? "" : "s"}${filterText} · Tab Agents · Alt+F filter`;
+    } else {
+      this.agentsActivity = buildAgentActivity(entries, master, now);
+      const filteredEntries = filterSubagentsByStatus(entries, statusFilter);
+      state.items = buildAgentHubItems(filteredEntries, master, now);
+      state.columns = [
+        { id: "tools", head: "Tools", format: "num" },
+        { id: "time", head: "Time", format: "elapsed" },
+      ];
+      state.noun = "agents";
+      const filterText = statusFilter === "all" ? "" : ` · ${statusFilter}`;
+      state.subtitle = `${filteredEntries.length} subagent${filteredEntries.length === 1 ? "" : "s"}${filterText} · Tab Activity · Alt+F filter`;
+    }
+
+    if (!state.selectedId || !state.items.some((it) => it.id === state.selectedId)) {
+      state.selectedId =
+        tab === "activity"
+          ? (state.items[0]?.id ?? null)
+          : this.pickDefaultAgentId(state.items, entries);
+    }
+  }
+
+  private refreshSubagents(): void {
+    if (!this.sessionId || this.disposed) return;
+    const entries = discoverSubagents(this.sessionId, this.subagentLaunches);
+    const signature = JSON.stringify([
+      entries.map((e) => [
+        e.id,
+        e.status,
+        e.stepCount,
+        e.toolCount,
+        e.name,
+        e.currentTool?.name ?? "",
+        e.currentTool?.intent ?? "",
+        e.latestOutput?.length ?? 0,
+        e.endedAt ?? 0,
+      ]),
+      this.busy ? this.workingLabel : "",
+    ]);
+    const changed = signature !== this.subagentSignature;
+    if (changed) {
+      this.subagentSignature = signature;
+      this.subagents = entries;
+      if (this.overlay.type === "picker" && this.overlay.state.kind === "agents") {
+        this.rebuildAgentsHubState(this.overlay.state);
+      }
+      this.scheduleRender();
+    }
+    const hasLive = entries.some((e) => e.status === "running" || e.status === "pending");
+    if (!this.busy && !hasLive) {
+      this.stopSubagentPolling();
+    }
+  }
+
+  private pickDefaultAgentId(
+    items: Array<{ id: string }>,
+    entries: SubagentEntry[],
+  ): string | null {
+    const visible = new Set(items.map((it) => it.id));
+    const running = entries.find((e) => e.status === "running" && visible.has(e.id));
+    if (running) return running.id;
+    const pending = entries.find((e) => e.status === "pending" && visible.has(e.id));
+    if (pending) return pending.id;
+    const last = [...entries].reverse().find((e) => visible.has(e.id));
+    if (last) return last.id;
+    return items[0]?.id ?? "master";
+  }
+
+  private openAgentsHub(): void {
+    if (!this.sessionId) {
+      this.showToast("info", "No active session yet");
+      return;
+    }
+    this.refreshSubagents();
+    const state: ModalPickerState = {
+      kind: "agents",
+      title: "Agent Hub",
+      subtitle: "",
+      noun: "agents",
+      query: "",
+      selectedId: null,
+      currentId: null,
+      loading: false,
+      error: null,
+      items: [],
+      columns: [],
+      previewMode: "side",
+      detailExpanded: false,
+      tabs: [
+        { id: "agents", label: "Agents" },
+        { id: "activity", label: "Activity" },
+      ],
+      tab: "agents",
+      agentsTab: "agents",
+      agentsFilter: "all",
+      activityKindFilter: "all",
+    };
+    this.overlay = { type: "picker", state };
+    this.rebuildAgentsHubState(state);
+    if (this.subagents.some((e) => e.status === "running" || e.status === "pending")) {
+      this.ensureSubagentPolling();
+    }
+    this.syncFocus();
+    this.scheduleRender();
+  }
+
+  private toggleAgentsHub(): void {
+    if (this.overlay.type === "picker" && this.overlay.state.kind === "agents") {
+      this.overlay = { type: "none" };
+      this.syncFocus();
+      this.scheduleRender();
+      return;
+    }
+    if (this.overlay.type !== "none" || this.pendingPermission) return;
+    this.openAgentsHub();
+  }
+
+  private copySelectedAgentItem(state: ModalPickerState): void {
+    const tab = state.agentsTab ?? "agents";
+    if (tab === "activity") {
+      const activity =
+        this.agentsActivity.length > 0
+          ? this.agentsActivity
+          : buildAgentActivity(this.subagents, this.buildAgentMasterInfo(), Date.now());
+      const item = activity.find((a) => a.id === state.selectedId);
+      if (!item) {
+        this.showToast("info", "Nothing selected to copy");
+        return;
+      }
+      this.tsp.copyToClipboard(buildActivityCopyText(item));
+      this.showToast("success", "Copied activity event");
+      return;
+    }
+    if (!state.selectedId || state.selectedId === "master") {
+      this.tsp.copyToClipboard(
+        buildMasterSummaryText(this.buildAgentMasterInfo(), this.subagents),
+      );
+      this.showToast("success", "Copied master summary");
+      return;
+    }
+    const entry = this.subagents.find((e) => e.id === state.selectedId);
+    if (!entry) {
+      this.showToast("info", "Nothing selected to copy");
+      return;
+    }
+    this.tsp.copyToClipboard(buildAgentTranscriptText(entry));
+    this.showToast("success", "Copied agent transcript", entry.name);
+  }
+
+  private cycleAgentsFilter(state: ModalPickerState): void {
+    if ((state.agentsTab ?? "agents") === "activity") {
+      const list = ACTIVITY_KIND_FILTERS;
+      const cur = Math.max(0, list.indexOf(state.activityKindFilter ?? "all"));
+      state.activityKindFilter = list[(cur + 1) % list.length]!;
+      state.selectedId = null;
+    } else {
+      const list = AGENT_STATUS_FILTERS;
+      const cur = Math.max(0, list.indexOf(state.agentsFilter ?? "all"));
+      state.agentsFilter = list[(cur + 1) % list.length]!;
+      state.selectedId = null;
+    }
+    state.detailExpanded = false;
+    this.rebuildAgentsHubState(state);
+    this.reconcileAgentsSelection(state);
+    this.scheduleRender();
+  }
+
+  private reconcileAgentsSelection(state: ModalPickerState): void {
+    const matched = matchPickerItems(state);
+    if (!matched.some((m) => m.item.id === state.selectedId)) {
+      state.selectedId = matched[0]?.item.id ?? null;
+    }
+  }
+
+  private refreshSessionExplorer(state: ModalPickerState): void {
+    const rawTab = state.explorerTab ?? (state.tab as "tree" | "folder" | "all" | undefined) ?? "tree";
+    const tab: "tree" | "folder" | "all" = rawTab === "folder" || rawTab === "all" ? rawTab : "tree";
+    state.explorerTab = tab;
+    state.tab = tab;
+    const time = state.explorerTime ?? "all";
+    state.explorerTime = time;
+    const now = Date.now();
+    this.explorerEntries.clear();
+    const query = state.query.trim();
+
+    if (tab === "tree") {
+      const rows = this.sessionId ? listSessionTree(this.sessionId) : [];
+      for (const row of rows) {
+        this.explorerEntries.set(row.summary.id, {
+          summary: row.summary,
+          depth: row.depth,
+          relation: row.relation,
+        });
+      }
+      state.items = buildSessionTreeItems({
+        rows,
+        currentSessionId: this.sessionId,
+        now,
+      });
+      state.columns = [{ id: "when", head: "Modified", format: "elapsed" }];
+      state.loading = false;
+      state.error = rows.length === 0 ? "No related sessions found for this conversation." : null;
+      state.prefiltered = false;
+      state.subtitle = `${rows.length} session${rows.length === 1 ? "" : "s"} in this tree · Tab: folder / all · Enter: resume`;
+    } else {
+      const sinceMs = sinceMsForSessionRange(time, now);
+      const summaries = listSessionSummaries({
+        ...(tab === "folder" ? { cwd: this.opts.cwd } : {}),
+        ...(query ? { query } : {}),
+        ...(sinceMs !== undefined ? { sinceMs } : {}),
+        limit: 80,
+      });
+      for (const summary of summaries) {
+        this.explorerEntries.set(summary.id, { summary });
+      }
+      state.items = buildSessionExplorerItems({
+        summaries,
+        currentSessionId: this.sessionId,
+        showWorkspace: tab === "all",
+        now,
+      });
+      state.columns = [{ id: "when", head: "Modified", format: "elapsed" }];
+      state.loading = false;
+      state.error = null;
+      state.prefiltered = query.length > 0;
+      const scope = tab === "folder" ? "this folder" : "all folders";
+      const timeText = time === "all" ? "" : ` · ${sessionRangeLabel(time)}`;
+      state.subtitle = `${buildExplorerSearchHint(query, summaries.length)} · ${scope}${timeText} · Alt+T time`;
+    }
+
+    if (!state.selectedId || !state.items.some((it) => it.id === state.selectedId)) {
+      const current = state.items.find((it) => it.id === this.sessionId);
+      state.selectedId = current?.id ?? state.items[0]?.id ?? null;
+    }
+    if (tab === "tree" && query) this.reconcileAgentsSelection(state);
+  }
+
+  private openSessionExplorer(initialTab?: "tree" | "folder" | "all"): void {
+    if (this.overlay.type !== "none") return;
+    const tab = initialTab ?? "tree";
+    const state: ModalPickerState = {
+      kind: "explorer",
+      title: "Session Explorer",
+      subtitle: "",
+      noun: "sessions",
+      query: "",
+      selectedId: null,
+      currentId: this.sessionId,
+      loading: false,
+      error: null,
+      items: [],
+      columns: [{ id: "when", head: "Modified", format: "elapsed" }],
+      previewMode: "side",
+      tabs: [
+        { id: "tree", label: "Current tree" },
+        { id: "folder", label: "This folder" },
+        { id: "all", label: "All folders" },
+      ],
+      tab,
+      explorerTab: tab,
+      explorerTime: "all",
+    };
+    this.overlay = { type: "picker", state };
+    this.refreshSessionExplorer(state);
+    this.syncFocus();
+    this.scheduleRender();
+  }
+
+  // ---- Git UI (/git) ----
+
+  private openGitOverlay(): void {
+    if (this.overlay.type !== "none") return;
+    const state = createGitOverlayState(this.opts.cwd);
+    this.overlay = { type: "git", state };
+    this.syncFocus();
+    this.refreshGitOverlay();
+    this.scheduleRender();
+  }
+
+  private closeGitOverlay(): void {
+    if (this.overlay.type !== "git") return;
+    this.overlay = { type: "none" };
+    this.syncFocus();
+    this.scheduleRender();
+  }
+
+  private refreshGitOverlay(
+    options: {
+      status?: GitOverlayState["status"] | null;
+      preferPath?: string;
+      preferArea?: GitFileArea;
+      preferCommitHash?: string;
+    } = {},
+  ): void {
+    if (this.overlay.type !== "git") return;
+    const state = this.overlay.state;
+    const previousCommit =
+      state.selectedCommitIndex !== null ? state.commits[state.selectedCommitIndex] : undefined;
+    const previousFile =
+      state.selectedCommitIndex === null ? state.files[state.selectedIndex] : undefined;
+    const preferPath = options.preferPath ?? previousFile?.path;
+    const preferArea = options.preferArea ?? previousFile?.area;
+    const preferCommitHash = options.preferCommitHash ?? previousCommit?.hash;
+
+    const snapshot = readGitSnapshot(state.cwd);
+    state.loading = false;
+    state.isRepo = snapshot.isRepo;
+    state.repoRoot = snapshot.repoRoot;
+    state.branch = snapshot.branch ?? "";
+    state.files = snapshot.files;
+    state.commits =
+      snapshot.isRepo && snapshot.repoRoot ? readGitCommits(snapshot.repoRoot, 8) : [];
+    state.error = snapshot.error;
+    if (options.status !== undefined) {
+      state.status = options.status ?? undefined;
+    }
+
+    state.activeHunkIndex = 0;
+    state.selectedLineIndexes = [];
+    state.lineAnchor = null;
+    state.lineCursor = null;
+    state.pendingDiscard = null;
+
+    if (!snapshot.isRepo) {
+      state.selectedCommitIndex = null;
+      state.selectedIndex = 0;
+      state.diff = null;
+      this.scheduleRender();
+      return;
+    }
+
+    const repoRoot = snapshot.repoRoot ?? state.cwd;
+    if (preferCommitHash) {
+      const commitIndex = state.commits.findIndex(
+        (c) => c.hash === preferCommitHash || c.shortHash === preferCommitHash,
+      );
+      if (commitIndex >= 0) {
+        state.selectedCommitIndex = commitIndex;
+        state.diff = readGitCommitDiff(repoRoot, state.commits[commitIndex]!);
+        this.scheduleRender();
+        return;
+      }
+    }
+    state.selectedCommitIndex = null;
+
+    let index = -1;
+    if (preferPath) {
+      index = snapshot.files.findIndex(
+        (f) => f.path === preferPath && f.area === preferArea,
+      );
+      if (index < 0) index = snapshot.files.findIndex((f) => f.path === preferPath);
+    }
+    if (index < 0) index = snapshot.files.findIndex((f) => f.area !== "staged");
+    if (index < 0) index = 0;
+    state.selectedIndex = Math.max(
+      0,
+      Math.min(index, Math.max(0, snapshot.files.length - 1)),
+    );
+    this.loadGitDiff(state);
+    this.scheduleRender();
+  }
+
+  private loadGitDiff(state: GitOverlayState): void {
+    const file = state.files[state.selectedIndex];
+    const repoRoot = state.repoRoot ?? (state.isRepo ? state.cwd : undefined);
+    state.selectedLineIndexes = [];
+    state.lineAnchor = null;
+    state.lineCursor = null;
+    state.pendingDiscard = null;
+    if (!file || !repoRoot) {
+      state.diff = null;
+      state.activeHunkIndex = 0;
+      return;
+    }
+    state.diff = readGitDiff(repoRoot, file);
+    const hunkCount = state.diff.parsed?.hunks.length ?? 0;
+    state.activeHunkIndex = Math.max(0, Math.min(state.activeHunkIndex, Math.max(0, hunkCount - 1)));
+  }
+
+  private selectGitIndex(index: number): void {
+    if (this.overlay.type !== "git") return;
+    const state = this.overlay.state;
+    const count = state.files.length;
+    if (count === 0) {
+      state.selectedCommitIndex = null;
+      state.diff = null;
+      this.scheduleRender();
+      return;
+    }
+    const wasCommit = state.selectedCommitIndex !== null;
+    const next = ((index % count) + count) % count;
+    if (!wasCommit && next === state.selectedIndex) return;
+    state.selectedCommitIndex = null;
+    state.selectedIndex = next;
+    state.activeHunkIndex = 0;
+    this.loadGitDiff(state);
+    this.scheduleRender();
+  }
+
+  private selectGitCommit(index: number): void {
+    if (this.overlay.type !== "git") return;
+    const state = this.overlay.state;
+    const count = state.commits.length;
+    if (count === 0) return;
+    const next = ((index % count) + count) % count;
+    if (state.selectedCommitIndex === next) return;
+    state.selectedCommitIndex = next;
+    state.activeHunkIndex = 0;
+    state.selectedLineIndexes = [];
+    state.lineAnchor = null;
+    state.lineCursor = null;
+    state.pendingDiscard = null;
+    const repoRoot = state.repoRoot ?? state.cwd;
+    state.diff = readGitCommitDiff(repoRoot, state.commits[next]!);
+    this.scheduleRender();
+  }
+
+  private moveGitSelection(delta: number): void {
+    if (this.overlay.type !== "git") return;
+    const state = this.overlay.state;
+    const total = state.files.length + state.commits.length;
+    if (total === 0) return;
+    const currentRow =
+      state.selectedCommitIndex !== null
+        ? state.files.length + state.selectedCommitIndex
+        : state.files.length > 0
+          ? Math.min(state.selectedIndex, state.files.length - 1)
+          : -1;
+    const nextRow =
+      currentRow < 0
+        ? delta > 0
+          ? 0
+          : total - 1
+        : (((currentRow + delta) % total) + total) % total;
+    if (nextRow < state.files.length) {
+      this.selectGitIndex(nextRow);
+    } else {
+      this.selectGitCommit(nextRow - state.files.length);
+    }
+  }
+
+  private selectGitRow(rowIndex: number): void {
+    if (this.overlay.type !== "git") return;
+    const state = this.overlay.state;
+    const total = state.files.length + state.commits.length;
+    if (total === 0) return;
+    const clamped = Math.max(0, Math.min(rowIndex, total - 1));
+    if (clamped < state.files.length) this.selectGitIndex(clamped);
+    else this.selectGitCommit(clamped - state.files.length);
+  }
+
+  private selectGitHunk(delta: number): void {
+    if (this.overlay.type !== "git") return;
+    const state = this.overlay.state;
+    if (state.selectedCommitIndex !== null) return;
+    const hunks = state.diff?.parsed?.hunks ?? [];
+    if (hunks.length === 0) return;
+    const cur = Math.max(0, Math.min(state.activeHunkIndex, hunks.length - 1));
+    state.activeHunkIndex = (((cur + delta) % hunks.length) + hunks.length) % hunks.length;
+    state.selectedLineIndexes = [];
+    state.lineAnchor = null;
+    state.lineCursor = null;
+    state.pendingDiscard = null;
+    this.scheduleRender();
+  }
+
+  private selectGitLineRange(delta: number): void {
+    if (this.overlay.type !== "git") return;
+    const state = this.overlay.state;
+    if (state.selectedCommitIndex !== null) return;
+    const parsed = state.diff?.parsed;
+    if (!parsed || parsed.binary || parsed.hunks.length === 0) return;
+    const hunkIndex = Math.max(0, Math.min(state.activeHunkIndex, parsed.hunks.length - 1));
+    const hunk = parsed.hunks[hunkIndex];
+    if (!hunk) return;
+    const changedIndexes: number[] = [];
+    hunk.lines.forEach((line, idx) => {
+      if (line.kind === "+" || line.kind === "-") changedIndexes.push(idx);
+    });
+    if (changedIndexes.length === 0) return;
+
+    const currentAnchor =
+      state.lineAnchor !== null && changedIndexes.includes(state.lineAnchor)
+        ? state.lineAnchor
+        : null;
+    const currentCursor =
+      state.lineCursor !== null && changedIndexes.includes(state.lineCursor)
+        ? state.lineCursor
+        : null;
+
+    if (currentAnchor === null || currentCursor === null) {
+      const idx = delta > 0 ? changedIndexes[0]! : changedIndexes[changedIndexes.length - 1]!;
+      state.lineAnchor = idx;
+      state.lineCursor = idx;
+      state.selectedLineIndexes = [idx];
+      state.pendingDiscard = null;
+      this.scheduleRender();
+      return;
+    }
+
+    const currentPos = changedIndexes.indexOf(currentCursor);
+    const nextPos = Math.max(0, Math.min(changedIndexes.length - 1, currentPos + delta));
+    const nextCursor = changedIndexes[nextPos]!;
+    state.lineCursor = nextCursor;
+    const anchorPos = Math.max(0, changedIndexes.indexOf(currentAnchor));
+    const from = Math.min(anchorPos, nextPos);
+    const to = Math.max(anchorPos, nextPos);
+    state.selectedLineIndexes = changedIndexes.slice(from, to + 1);
+    state.pendingDiscard = null;
+    this.scheduleRender();
+  }
+
+  private selectGitLineAt(side: unknown, oldLine: unknown, newLine: unknown): void {
+    if (this.overlay.type !== "git") return;
+    const state = this.overlay.state;
+    if (state.selectedCommitIndex !== null) return;
+    const parsed = state.diff?.parsed;
+    if (!parsed || parsed.binary) return;
+    const oldNum = typeof oldLine === "number" ? oldLine : Number(oldLine);
+    const newNum = typeof newLine === "number" ? newLine : Number(newLine);
+    for (const hunk of parsed.hunks) {
+      for (let idx = 0; idx < hunk.lines.length; idx++) {
+        const line = hunk.lines[idx]!;
+        const matchesOld =
+          (side === "old" || side === undefined) &&
+          Number.isFinite(oldNum) &&
+          line.oldLine === oldNum;
+        const matchesNew =
+          (side === "new" || side === undefined) &&
+          Number.isFinite(newNum) &&
+          line.newLine === newNum;
+        if (!matchesOld && !matchesNew) continue;
+        state.activeHunkIndex = hunk.index;
+        state.pendingDiscard = null;
+        if (line.kind === "+" || line.kind === "-") {
+          state.lineAnchor = idx;
+          state.lineCursor = idx;
+          state.selectedLineIndexes = [idx];
+        } else {
+          state.lineAnchor = null;
+          state.lineCursor = null;
+          state.selectedLineIndexes = [];
+        }
+        this.scheduleRender();
+        return;
+      }
+    }
+  }
+
+  private selectedGitFile(state: GitOverlayState): GitFileEntry | undefined {
+    if (state.selectedCommitIndex !== null) return undefined;
+    return state.files[state.selectedIndex];
+  }
+
+  private gitRequireRepo(state: GitOverlayState): string | null {
+    if (!state.isRepo) {
+      state.status = { tone: "warning", text: "Not a Git repository" };
+      this.scheduleRender();
+      return null;
+    }
+    return state.repoRoot ?? state.cwd;
+  }
+
+  private applyGitOpResult(
+    state: GitOverlayState,
+    res: GitOpResult,
+    successText: string,
+    preferPath?: string,
+    preferArea?: GitFileArea,
+  ): void {
+    if (res.ok) {
+      this.refreshGitOverlay({
+        status: { tone: "success", text: successText },
+        ...(preferPath ? { preferPath } : {}),
+        ...(preferArea ? { preferArea } : {}),
+      });
+      return;
+    }
+    state.status = { tone: "error", text: res.error ?? "git command failed" };
+    this.scheduleRender();
+  }
+
+  private buildGitSelectionPatch(
+    state: GitOverlayState,
+  ): { patch: string | null; label: string; error?: string } {
+    const file = this.selectedGitFile(state);
+    if (!file) return { patch: null, label: "hunk", error: "No file selected" };
+    const diff = state.diff;
+    if (!diff?.text || !diff.parsed) {
+      return {
+        patch: null,
+        label: "hunk",
+        error: file.area === "untracked" ? "Untracked files stage as a whole" : "No patch available",
+      };
+    }
+    if (diff.parsed.binary) {
+      return { patch: null, label: "hunk", error: "Binary diffs do not support partial staging" };
+    }
+    if (diff.parsed.hunks.length === 0) {
+      return { patch: null, label: "hunk", error: "No hunks in this diff" };
+    }
+    const hunkIndex = Math.max(0, Math.min(state.activeHunkIndex, diff.parsed.hunks.length - 1));
+    const lineIndexes = state.selectedLineIndexes;
+    const built = buildPartialPatch(
+      diff.text,
+      hunkIndex,
+      lineIndexes.length > 0 ? lineIndexes : undefined,
+    );
+    if (!built.patch) {
+      return { patch: null, label: "hunk", error: built.error ?? "Could not build patch" };
+    }
+    const label =
+      lineIndexes.length > 0
+        ? `${lineIndexes.length} selected line${lineIndexes.length === 1 ? "" : "s"}`
+        : `hunk ${hunkIndex + 1}`;
+    return { patch: built.patch, label };
+  }
+
+  private applyGitPartial(kind: "stage" | "unstage" | "discard"): void {
+    if (this.overlay.type !== "git") return;
+    const state = this.overlay.state;
+    if (state.selectedCommitIndex !== null) {
+      state.status = { tone: "info", text: "Commit view is read-only — select a file to act" };
+      this.scheduleRender();
+      return;
+    }
+    const file = this.selectedGitFile(state);
+    if (!file) return;
+    const repoRoot = this.gitRequireRepo(state);
+    if (!repoRoot) return;
+
+    const partial = canPartiallyStage(file, state.diff);
+    if (kind === "discard") {
+      if (file.area === "staged") {
+        state.status = { tone: "warning", text: "Unstage the file before discarding working changes" };
+        this.scheduleRender();
+        return;
+      }
+      if (file.area === "untracked" || !partial) {
+        this.discardSelectedGitFile();
+        return;
+      }
+      const built = this.buildGitSelectionPatch(state);
+      if (!built.patch) {
+        state.status = { tone: "error", text: built.error ?? "Could not build patch" };
+        this.scheduleRender();
+        return;
+      }
+      const kindLabel: GitDiscardPending["kind"] =
+        state.selectedLineIndexes.length > 0 ? "lines" : "hunk";
+      const key = `partial:${file.path}:${state.activeHunkIndex}:${state.selectedLineIndexes.join(",")}`;
+      const display = `${built.label} of ${file.path}`;
+      if (!this.confirmGitDiscard(state, kindLabel, key, display)) return;
+      const res = applyGitPatch(repoRoot, built.patch, { reverse: true });
+      this.applyGitOpResult(state, res, `Discarded ${built.label} in ${file.path}`, file.path, "unstaged");
+      return;
+    }
+
+    if (kind === "stage" && file.area === "staged") {
+      state.status = { tone: "info", text: "Already staged — press u to unstage" };
+      this.scheduleRender();
+      return;
+    }
+    if (kind === "unstage" && file.area !== "staged") {
+      state.status = { tone: "info", text: "Not staged — press s to stage" };
+      this.scheduleRender();
+      return;
+    }
+    if (!partial) {
+      if (kind === "stage") this.stageSelectedGitFile();
+      else this.unstageSelectedGitFile();
+      return;
+    }
+    const built = this.buildGitSelectionPatch(state);
+    if (!built.patch) {
+      state.status = { tone: "error", text: built.error ?? "Could not build patch" };
+      this.scheduleRender();
+      return;
+    }
+    const res = applyGitPatch(repoRoot, built.patch, {
+      cached: true,
+      reverse: kind === "unstage",
+    });
+    const verb = kind === "stage" ? "Staged" : "Unstaged";
+    this.applyGitOpResult(
+      state,
+      res,
+      `${verb} ${built.label} in ${file.path}`,
+      file.path,
+      kind === "stage" ? "staged" : "unstaged",
+    );
+  }
+
+  private confirmGitDiscard(
+    state: GitOverlayState,
+    kind: GitDiscardPending["kind"],
+    key: string,
+    label: string,
+  ): boolean {
+    const now = Date.now();
+    const pending = state.pendingDiscard;
+    if (pending && pending.key === key && pending.kind === kind && now - pending.at <= 5000) {
+      state.pendingDiscard = null;
+      return true;
+    }
+    state.pendingDiscard = { kind, key, at: now, label };
+    const keyHint = kind === "file" ? "Delete" : "x";
+    state.status = {
+      tone: "warning",
+      text: `Press ${keyHint} again to discard ${label} — this cannot be undone`,
+    };
+    this.scheduleRender();
+    return false;
+  }
+
+  private discardSelectedGitFile(): void {
+    if (this.overlay.type !== "git") return;
+    const state = this.overlay.state;
+    if (state.selectedCommitIndex !== null) {
+      state.status = { tone: "info", text: "Commit view is read-only — select a file to act" };
+      this.scheduleRender();
+      return;
+    }
+    const file = this.selectedGitFile(state);
+    if (!file) return;
+    const repoRoot = this.gitRequireRepo(state);
+    if (!repoRoot) return;
+    if (file.area === "staged") {
+      state.status = { tone: "warning", text: "Unstage the file before discarding its working changes" };
+      this.scheduleRender();
+      return;
+    }
+    const key = `file:${file.area}:${file.path}`;
+    if (!this.confirmGitDiscard(state, "file", key, file.path)) return;
+    const res = discardGitFile(repoRoot, file);
+    this.applyGitOpResult(state, res, `Discarded ${file.path}`, file.path, "unstaged");
+  }
+
+  private toggleSelectedGitFile(): void {
+    if (this.overlay.type !== "git") return;
+    const state = this.overlay.state;
+    if (state.selectedCommitIndex !== null) {
+      const commit = state.commits[state.selectedCommitIndex];
+      if (commit) {
+        this.tsp.copyToClipboard(commit.hash);
+        state.status = { tone: "info", text: `Copied commit ${commit.shortHash}` };
+        this.scheduleRender();
+      }
+      return;
+    }
+    const file = this.selectedGitFile(state);
+    if (!file) return;
+    if (file.area === "staged") {
+      const res = unstageGitPath(state.repoRoot ?? state.cwd, file.path);
+      this.applyGitOpResult(state, res, `Unstaged ${file.path}`, file.path, "unstaged");
+    } else {
+      const res = stageGitPath(state.repoRoot ?? state.cwd, file.path);
+      this.applyGitOpResult(state, res, `Staged ${file.path}`, file.path, "staged");
+    }
+  }
+
+  private stageSelectedGitFile(): void {
+    if (this.overlay.type !== "git") return;
+    const state = this.overlay.state;
+    const repoRoot = this.gitRequireRepo(state);
+    if (!repoRoot) return;
+    const file = this.selectedGitFile(state);
+    if (!file) return;
+    if (file.area === "staged") {
+      state.status = { tone: "info", text: `${file.path} is already staged` };
+      this.scheduleRender();
+      return;
+    }
+    const res = stageGitPath(repoRoot, file.path);
+    this.applyGitOpResult(state, res, `Staged ${file.path}`, file.path, "staged");
+  }
+
+  private unstageSelectedGitFile(): void {
+    if (this.overlay.type !== "git") return;
+    const state = this.overlay.state;
+    const repoRoot = this.gitRequireRepo(state);
+    if (!repoRoot) return;
+    const file = this.selectedGitFile(state);
+    if (!file) return;
+    if (file.area !== "staged") {
+      state.status = { tone: "info", text: `${file.path} is not staged` };
+      this.scheduleRender();
+      return;
+    }
+    const res = unstageGitPath(repoRoot, file.path);
+    this.applyGitOpResult(state, res, `Unstaged ${file.path}`, file.path, "unstaged");
+  }
+
+  private stageAllGitOverlay(): void {
+    if (this.overlay.type !== "git") return;
+    const state = this.overlay.state;
+    const repoRoot = this.gitRequireRepo(state);
+    if (!repoRoot) return;
+    const file = this.selectedGitFile(state);
+    const res = stageAllGit(repoRoot);
+    this.applyGitOpResult(state, res, "Staged all changes", file?.path, "staged");
+  }
+
+  private unstageAllGitOverlay(): void {
+    if (this.overlay.type !== "git") return;
+    const state = this.overlay.state;
+    const repoRoot = this.gitRequireRepo(state);
+    if (!repoRoot) return;
+    const file = this.selectedGitFile(state);
+    const res = unstageAllGit(repoRoot);
+    this.applyGitOpResult(state, res, "Unstaged all changes", file?.path, "unstaged");
+  }
+
+  private startGitCommitEditing(): void {
+    if (this.overlay.type !== "git") return;
+    const state = this.overlay.state;
+    state.commitEditing = true;
+    state.commitCursor = state.commitMessage.length;
+    state.status = undefined;
+    state.pendingDiscard = null;
+    this.tsp.focus("layer.git.commit.input");
+    this.scheduleRender();
+  }
+
+  private cancelGitCommitEditing(): void {
+    if (this.overlay.type !== "git") return;
+    this.overlay.state.commitEditing = false;
+    this.syncFocus();
+    this.scheduleRender();
+  }
+
+  private commitGitOverlay(): void {
+    if (this.overlay.type !== "git") return;
+    const state = this.overlay.state;
+    const repoRoot = this.gitRequireRepo(state);
+    if (!repoRoot) return;
+    const message = state.commitMessage.trim();
+    if (!message) {
+      state.status = { tone: "warning", text: "Write a commit message first" };
+      this.scheduleRender();
+      return;
+    }
+    const res = commitGit(repoRoot, message);
+    if (!res.ok) {
+      state.status = { tone: "error", text: res.error ?? "git commit failed" };
+      this.scheduleRender();
+      return;
+    }
+    state.commitEditing = false;
+    state.commitMessage = "";
+    state.commitCursor = 0;
+    this.syncFocus();
+    this.refreshGitOverlay({
+      status: { tone: "success", text: res.shortHash ? `Committed ${res.shortHash}` : "Created commit" },
+    });
+  }
+
+  private handleGitCommitInputKey(state: GitOverlayState, key: KeyEvent): void {
+    if (key.name === "escape") {
+      this.cancelGitCommitEditing();
+      return;
+    }
+    if (key.name === "enter") {
+      this.commitGitOverlay();
+      return;
+    }
+    const text = state.commitMessage;
+    const cursor = Math.max(0, Math.min(state.commitCursor, text.length));
+    if (key.name === "left") {
+      state.commitCursor = Math.max(0, cursor - 1);
+      this.scheduleRender();
+      return;
+    }
+    if (key.name === "right") {
+      state.commitCursor = Math.min(text.length, cursor + 1);
+      this.scheduleRender();
+      return;
+    }
+    if (key.name === "home" || (key.ctrl && key.name === "a")) {
+      state.commitCursor = 0;
+      this.scheduleRender();
+      return;
+    }
+    if (key.name === "end" || (key.ctrl && key.name === "e")) {
+      state.commitCursor = text.length;
+      this.scheduleRender();
+      return;
+    }
+    if (key.ctrl && key.name === "u") {
+      state.commitMessage = text.slice(cursor);
+      state.commitCursor = 0;
+      this.scheduleRender();
+      return;
+    }
+    if (key.ctrl && key.name === "k") {
+      state.commitMessage = text.slice(0, cursor);
+      state.commitCursor = cursor;
+      this.scheduleRender();
+      return;
+    }
+    if (key.name === "backspace") {
+      if (cursor > 0) {
+        state.commitMessage = text.slice(0, cursor - 1) + text.slice(cursor);
+        state.commitCursor = cursor - 1;
+        this.scheduleRender();
+      }
+      return;
+    }
+    if (key.name === "delete") {
+      if (cursor < text.length) {
+        state.commitMessage = text.slice(0, cursor) + text.slice(cursor + 1);
+        this.scheduleRender();
+      }
+      return;
+    }
+    if (key.text && !key.ctrl && !key.alt && !key.meta) {
+      const insert = key.text.replace(/[\r\n]+/g, " ");
+      state.commitMessage = text.slice(0, cursor) + insert + text.slice(cursor);
+      state.commitCursor = cursor + insert.length;
+      this.scheduleRender();
+    }
+  }
+
+  private handleGitOverlayKey(state: GitOverlayState, key: KeyEvent): void {
+    if (state.commitEditing) {
+      this.handleGitCommitInputKey(state, key);
+      return;
+    }
+    const plain = (letter: string) =>
+      !key.ctrl &&
+      !key.alt &&
+      !key.meta &&
+      !key.shift &&
+      (key.name === letter || key.text === letter);
+
+    if (key.name === "escape" || plain("q")) {
+      this.closeGitOverlay();
+      return;
+    }
+    if (key.alt && (key.name === "up" || key.name === "down")) {
+      this.selectGitHunk(key.name === "down" ? 1 : -1);
+      return;
+    }
+    if (key.shift && (key.name === "up" || key.name === "down")) {
+      this.selectGitLineRange(key.name === "down" ? 1 : -1);
+      return;
+    }
+    if (key.name === "up" || plain("k") || key.text === "[") {
+      this.moveGitSelection(-1);
+      return;
+    }
+    if (key.name === "down" || plain("j") || key.text === "]") {
+      this.moveGitSelection(1);
+      return;
+    }
+    if (key.name === "home") {
+      this.selectGitRow(0);
+      return;
+    }
+    if (key.name === "end") {
+      this.selectGitRow(state.files.length + state.commits.length - 1);
+      return;
+    }
+    if (key.name === "space" || key.text === " " || key.name === "enter") {
+      this.toggleSelectedGitFile();
+      return;
+    }
+    if (key.name === "delete") {
+      this.discardSelectedGitFile();
+      return;
+    }
+    if (key.shift && !key.ctrl && !key.alt && !key.meta && (key.name.toLowerCase() === "a" || key.text === "A")) {
+      this.unstageAllGitOverlay();
+      return;
+    }
+    if (plain("s")) {
+      this.applyGitPartial("stage");
+      return;
+    }
+    if (plain("u")) {
+      this.applyGitPartial("unstage");
+      return;
+    }
+    if (plain("a")) {
+      this.stageAllGitOverlay();
+      return;
+    }
+    if (plain("x")) {
+      this.applyGitPartial("discard");
+      return;
+    }
+    if (plain("v")) {
+      state.viewMode = state.viewMode === "split" ? "unified" : "split";
+      this.scheduleRender();
+      return;
+    }
+    if (plain("r")) {
+      this.refreshGitOverlay({ status: null });
+      return;
+    }
+    if (plain("c")) {
+      this.startGitCommitEditing();
+    }
   }
 
   private handleAcpStderr(line: string): void {
@@ -1818,12 +3158,28 @@ export class AgyOmpApp {
         this.latestPlanEntries = [];
         this.toolsByCallId.clear();
         this.lastAssistantText = "";
+        this.resetSubagents();
         return true;
 
       case "context":
       case "ctx":
       case "status":
         this.openContextPanel();
+        return true;
+
+      case "agents":
+      case "hub":
+      case "subagents":
+        this.openAgentsHub();
+        return true;
+
+      case "tree":
+      case "explorer":
+        this.openSessionExplorer();
+        return true;
+
+      case "git":
+        this.openGitOverlay();
         return true;
 
       case "usage":
@@ -1878,6 +3234,8 @@ export class AgyOmpApp {
     this.streamStartedAt = null;
     this.tokensPerSec = 0;
     this.emitProgramStatus("working");
+    this.ensureSubagentPolling();
+    this.refreshSubagents();
     this.scheduleRender();
 
     const blocks: AcpContentBlock[] = images.map((img) => ({
@@ -1976,6 +3334,7 @@ export class AgyOmpApp {
       this.toolsByCallId.clear();
       this.usage = null;
       this.lastAssistantText = "";
+      this.resetSubagents();
       this.showToast("info", "New session started");
     } catch (err) {
       this.addNotice("error", "Failed to start new session", String(err));
@@ -2027,6 +3386,7 @@ export class AgyOmpApp {
       }
       this.sessionHasTurns = true;
       this.syncPaneRecoveryState();
+      this.resetSubagents();
       this.showToast("success", "Session forked", res.sessionId);
     } catch (err) {
       this.addNotice("error", "Failed to fork session", String(err));
@@ -2050,6 +3410,7 @@ export class AgyOmpApp {
     this.latestPlanEntries = [];
     this.toolsByCallId.clear();
     this.lastAssistantText = "";
+    this.resetSubagents();
     this.syncFocus();
     this.scheduleRender();
 
@@ -2064,6 +3425,7 @@ export class AgyOmpApp {
       }
       this.sessionHasTurns = true;
       this.syncPaneRecoveryState();
+      this.refreshSubagents();
       this.finishOpenThoughts();
       this.finishOpenText();
       this.showToast("info", "Session resumed", sessionId);
@@ -2795,6 +4157,37 @@ export class AgyOmpApp {
     const selId = state.selectedId;
     if (!selId) return undefined;
 
+    if (state.kind === "explorer") {
+      const meta = this.explorerEntries.get(selId);
+      if (!meta) return undefined;
+      return buildSessionPreviewNodes({
+        summary: meta.summary,
+        currentSessionId: this.sessionId,
+        ...(meta.depth !== undefined ? { depth: meta.depth } : {}),
+        ...(meta.relation ? { relation: meta.relation } : {}),
+        now: Date.now(),
+      });
+    }
+
+    if (state.kind === "agents") {
+      if ((state.agentsTab ?? "agents") === "activity") {
+        return buildActivityPreviewNodes({
+          selectedId: selId,
+          activity: this.agentsActivity,
+          entries: this.subagents,
+          now: Date.now(),
+          expanded: Boolean(state.detailExpanded),
+        });
+      }
+      return buildAgentPreviewNodes({
+        selectedId: selId,
+        entries: this.subagents,
+        master: this.buildAgentMasterInfo(),
+        now: Date.now(),
+        expanded: Boolean(state.detailExpanded),
+      });
+    }
+
     if (
       state.kind === "model" ||
       state.kind === "orchestrator-planner" ||
@@ -3258,6 +4651,26 @@ export class AgyOmpApp {
   // ---- Input & TSP Event Handling ----
 
   private handlePaste(text: string): void {
+    if (this.overlay.type === "git") {
+      const st = this.overlay.state;
+      if (st.commitEditing) {
+        const clean = text.replace(/[\r\n]+/g, " ");
+        const cursor = Math.max(0, Math.min(st.commitCursor, st.commitMessage.length));
+        st.commitMessage =
+          st.commitMessage.slice(0, cursor) + clean + st.commitMessage.slice(cursor);
+        st.commitCursor = cursor + clean.length;
+        this.scheduleRender();
+      }
+      return;
+    }
+    if (this.overlay.type === "question") {
+      const st = this.overlay.state;
+      if (st.editingCustom) {
+        st.customDraft += text.replace(/[\r\n]+/g, " ");
+        this.scheduleRender();
+      }
+      return;
+    }
     if (this.overlay.type === "picker") {
       this.overlay.state.query += text.replace(/[\r\n]+/g, " ");
       this.scheduleRender();
@@ -3282,6 +4695,10 @@ export class AgyOmpApp {
     if (key.ctrl && key.name === "c") {
       if (this.pendingPermission) {
         this.resolvePermission("deny");
+        return;
+      }
+      if (this.overlay.type === "question") {
+        this.finishElicitation({ action: "cancel" });
         return;
       }
       if (this.overlay.type !== "none") {
@@ -3369,9 +4786,21 @@ export class AgyOmpApp {
       return;
     }
 
+    // 2a. Git UI overlay keys
+    if (this.overlay.type === "git") {
+      this.handleGitOverlayKey(this.overlay.state, key);
+      return;
+    }
+
     // 2. Modal Picker keys
     if (this.overlay.type === "picker") {
       this.handleModalPickerKey(this.overlay.state, key);
+      return;
+    }
+
+    // 2b. Interactive Question Popup keys (elicitation/create from ask_question)
+    if (this.overlay.type === "question") {
+      this.handleQuestionPopupKey(this.overlay.state, key);
       return;
     }
 
@@ -3526,6 +4955,14 @@ export class AgyOmpApp {
     }
     if (key.alt && key.name === "u") {
       this.openUsagePanel(true);
+      return;
+    }
+    if (key.alt && key.name === "a") {
+      this.toggleAgentsHub();
+      return;
+    }
+    if (key.ctrl && key.name === "a" && this.editor.text.length === 0) {
+      this.toggleAgentsHub();
       return;
     }
     if (key.ctrl && key.name === "o") {
@@ -3894,13 +5331,33 @@ export class AgyOmpApp {
   }
 
   private handleModalPickerKey(state: ModalPickerState, key: KeyEvent): void {
-    const scopedItems = filterPickerItems(state);
-    const matched = fuzzyMatch(
-      scopedItems,
-      state.query,
-      (it) => `${it.label} ${it.detail ?? ""}`,
-      120,
-    );
+    const matched = matchPickerItems(state);
+
+    if (state.kind === "agents" && ((key.alt && key.name === "a") || (key.ctrl && key.name === "a"))) {
+      this.overlay = { type: "none" };
+      this.syncFocus();
+      this.scheduleRender();
+      return;
+    }
+
+    if (state.kind === "agents") {
+      if (key.alt && key.name === "f") {
+        this.cycleAgentsFilter(state);
+        return;
+      }
+      if (key.ctrl && key.name === "y") {
+        this.copySelectedAgentItem(state);
+        return;
+      }
+    }
+
+    if (state.kind === "explorer" && key.alt && key.name === "t") {
+      const cur = Math.max(0, SESSION_TIME_RANGES.indexOf(state.explorerTime ?? "all"));
+      state.explorerTime = SESSION_TIME_RANGES[(cur + 1) % SESSION_TIME_RANGES.length]!;
+      this.refreshSessionExplorer(state);
+      this.scheduleRender();
+      return;
+    }
 
     if (key.name === "escape") {
       if (state.confirm) {
@@ -3938,6 +5395,18 @@ export class AgyOmpApp {
         const curIdx = Math.max(0, state.tabs.findIndex((t) => t.id === state.tab));
         const delta = key.shift ? -1 : 1;
         state.tab = state.tabs[(curIdx + delta + state.tabs.length) % state.tabs.length]!.id;
+        if (state.kind === "agents") {
+          state.agentsTab = state.tab === "activity" ? "activity" : "agents";
+          state.selectedId = null;
+          state.detailExpanded = false;
+          this.rebuildAgentsHubState(state);
+          this.reconcileAgentsSelection(state);
+        } else if (state.kind === "explorer") {
+          state.explorerTab =
+            state.tab === "folder" ? "folder" : state.tab === "all" ? "all" : "tree";
+          state.selectedId = null;
+          this.refreshSessionExplorer(state);
+        }
         this.scheduleRender();
         return;
       }
@@ -4000,7 +5469,15 @@ export class AgyOmpApp {
           });
         return;
       }
-      const targetId = state.selectedId ?? matched[0]?.item.id;
+      const selectedMatches = state.selectedId
+        ? matched.some((m) => m.item.id === state.selectedId)
+        : false;
+      const targetId =
+        state.kind === "agents"
+          ? selectedMatches
+            ? state.selectedId
+            : matched[0]?.item.id
+          : (state.selectedId ?? matched[0]?.item.id);
       if (targetId) this.activateModalPickerItem(state, targetId);
       return;
     }
@@ -4008,6 +5485,7 @@ export class AgyOmpApp {
     if (key.name === "backspace") {
       if (state.query.length > 0) {
         state.query = state.query.slice(0, -1);
+        this.handleModalPickerQueryChanged(state);
         this.scheduleRender();
       }
       return;
@@ -4015,12 +5493,33 @@ export class AgyOmpApp {
 
     if (key.text && !key.ctrl && !key.alt && !key.meta) {
       state.query += key.text;
+      this.handleModalPickerQueryChanged(state);
       this.scheduleRender();
+    }
+  }
+
+  private handleModalPickerQueryChanged(state: ModalPickerState): void {
+    if (state.kind === "agents") {
+      this.reconcileAgentsSelection(state);
+      return;
+    }
+    if (state.kind === "explorer") {
+      if ((state.explorerTab ?? "tree") === "tree") {
+        this.reconcileAgentsSelection(state);
+      } else {
+        this.refreshSessionExplorer(state);
+      }
     }
   }
 
   private activateModalPickerItem(state: ModalPickerState, itemId: string): void {
     const kind = state.kind;
+    if (kind === "agents") {
+      state.selectedId = itemId;
+      state.detailExpanded = !state.detailExpanded;
+      this.scheduleRender();
+      return;
+    }
     const target = state.items.find((it) => it.id === itemId);
     if (target?.disabled !== undefined) {
       this.showToast(
@@ -4072,7 +5571,7 @@ export class AgyOmpApp {
           this.addNotice("error", "Failed to update option", String(err));
           this.scheduleRender();
         });
-    } else if (kind === "sessions") {
+    } else if (kind === "sessions" || kind === "explorer") {
       void this.resumeSession(itemId);
     } else if (kind === "skills") {
       const prefix = `/${itemId} `;
@@ -4199,7 +5698,147 @@ export class AgyOmpApp {
       return;
     }
 
-    // 3b. Light-dismiss overlays (e.g. Help / Context / Composer-anchored sheets)
+    // 3b. Question popup pointer events (elicitation/create from ask_question)
+    if (this.overlay.type === "question") {
+      if (ev.ev === "dismiss") {
+        this.finishElicitation({ action: "cancel" });
+        return;
+      }
+      if (ev.ev === "action" && typeof ev.act === "string") {
+        const state = this.overlay.state;
+        if (ev.act === "q-dismiss" || ev.act === "close") {
+          this.finishElicitation({ action: "cancel" });
+          return;
+        }
+        if (ev.act === "q-submit") {
+          if (state.editingCustom) {
+            const res = commitCustomQuestionAnswer(state);
+            if (res.submitNow) {
+              this.submitQuestionPopup(res.state);
+            } else {
+              this.overlay = { type: "question", state: res.state };
+              this.scheduleRender();
+            }
+            return;
+          }
+          this.submitQuestionPopup(state);
+          return;
+        }
+        if (ev.act === "q-other") {
+          const q = getActiveQuestion(state);
+          const res = applyQuestionOptionAction(state, q.options.length);
+          this.overlay = { type: "question", state: res.state };
+          this.scheduleRender();
+          return;
+        }
+        if (ev.act === "q-prev") {
+          this.switchQuestion(state, state.activeIndex - 1);
+          this.scheduleRender();
+          return;
+        }
+        if (ev.act === "q-next") {
+          this.switchQuestion(state, state.activeIndex + 1);
+          this.scheduleRender();
+          return;
+        }
+        if (ev.act.startsWith("q-tab:")) {
+          const idx = Number.parseInt(ev.act.slice(6), 10);
+          if (Number.isFinite(idx)) {
+            this.switchQuestion(state, idx);
+            this.scheduleRender();
+          }
+          return;
+        }
+        if (ev.act.startsWith("q-pick:")) {
+          const idx = Number.parseInt(ev.act.slice(7), 10);
+          if (Number.isFinite(idx)) {
+            this.pickQuestionOption(state, idx);
+          }
+          return;
+        }
+      }
+      return;
+    }
+
+    // 3b2. Git UI overlay pointer events
+    if (this.overlay.type === "git") {
+      if (
+        (ev.id === "layer.git.list.staged" || ev.id === "layer.git.list.changes") &&
+        typeof ev.item === "string"
+      ) {
+        const index = parseGitItemIndex(ev.item);
+        if (index !== null) {
+          if (ev.ev === "select") {
+            this.selectGitIndex(index);
+          } else if (ev.ev === "activate") {
+            this.selectGitIndex(index);
+            this.toggleSelectedGitFile();
+          }
+        }
+        return;
+      }
+      if (ev.id === "layer.git.list.commits" && typeof ev.item === "string") {
+        const index = parseGitLogIndex(ev.item);
+        if (index !== null && (ev.ev === "select" || ev.ev === "activate")) {
+          this.selectGitCommit(index);
+        }
+        return;
+      }
+      if (ev.ev === "action" && typeof ev.act === "string") {
+        switch (ev.act) {
+          case "git-close":
+            this.closeGitOverlay();
+            break;
+          case "git-refresh":
+            this.refreshGitOverlay({ status: null });
+            break;
+          case "git-stage-all":
+            this.stageAllGitOverlay();
+            break;
+          case "git-unstage-all":
+            this.unstageAllGitOverlay();
+            break;
+          case "git-stage-partial":
+            this.applyGitPartial("stage");
+            break;
+          case "git-unstage-partial":
+            this.applyGitPartial("unstage");
+            break;
+          case "git-discard-partial":
+            this.applyGitPartial("discard");
+            break;
+          case "git-discard-file":
+            this.discardSelectedGitFile();
+            break;
+          case "git-line":
+            this.selectGitLineAt(ev.side, ev.old, ev.new);
+            break;
+          case "git-start-commit":
+            this.startGitCommitEditing();
+            break;
+          case "git-commit":
+            this.commitGitOverlay();
+            break;
+          case "git-cancel-commit":
+            this.cancelGitCommitEditing();
+            break;
+          case "git-view-toggle": {
+            const state = this.overlay.state;
+            state.viewMode = state.viewMode === "split" ? "unified" : "split";
+            this.scheduleRender();
+            break;
+          }
+        }
+        return;
+      }
+      if (ev.ev === "dismiss") {
+        this.closeGitOverlay();
+        return;
+      }
+      return;
+    }
+
+    // 3c. Light-dismiss overlays (e.g. Help / Context / Composer-anchored sheets)
     if (ev.ev === "dismiss" && this.overlay.type !== "none") {
       this.overlay = { type: "none" };
       this.syncFocus();
@@ -4236,6 +5875,20 @@ export class AgyOmpApp {
           this.activateModalPickerItem(state, state.selectedId);
         } else if (ev.act === "tab" && state.kind === "sessions" && typeof ev.value === "string") {
           void this.openResumePicker(ev.value === "all");
+        } else if (ev.act === "tab" && state.kind === "agents" && typeof ev.value === "string") {
+          state.tab = ev.value === "activity" ? "activity" : "agents";
+          state.agentsTab = state.tab === "activity" ? "activity" : "agents";
+          state.selectedId = null;
+          state.detailExpanded = false;
+          this.rebuildAgentsHubState(state);
+          this.reconcileAgentsSelection(state);
+          this.scheduleRender();
+        } else if (ev.act === "tab" && state.kind === "explorer" && typeof ev.value === "string") {
+          state.tab = ev.value === "folder" ? "folder" : ev.value === "all" ? "all" : "tree";
+          state.explorerTab = state.tab === "folder" ? "folder" : state.tab === "all" ? "all" : "tree";
+          state.selectedId = null;
+          this.refreshSessionExplorer(state);
+          this.scheduleRender();
         } else if (ev.act === "scope") {
           if (state.kind === "sessions") {
             void this.openResumePicker(!state.allFolders);
@@ -4429,6 +6082,9 @@ export class AgyOmpApp {
       }
 
       switch (ev.act) {
+        case "agents.open":
+          this.toggleAgentsHub();
+          break;
         case "open-model":
           this.openModelPicker();
           break;
@@ -4651,6 +6307,8 @@ export class AgyOmpApp {
       tokensPerSec: this.tokensPerSec,
       planEntries: this.latestPlanEntries,
       settings: this.settings,
+      subagents: this.subagents,
+      hasAgentKind: this.tsp.hasKind("agent"),
       now,
     });
 
