@@ -26,7 +26,8 @@
     "build": "bun run scripts/build-release.ts",
     "smoke:release": "bun run scripts/smoke-release.ts",
     "test": "bun test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "site:preview": "bun run scripts/preview-site.ts"
   },
   "devDependencies": {
     "bun-types": "^1.5.0",
