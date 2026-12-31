@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.1 — 2026-12-31
+
+### Changed
+
+- **OMP-style skill chips in the composer**: skill slash commands (`/ck:*`, project/OMP/local skills, `/skill:<name>`) render as rich-text atoms — Nerd Font lightbulb glyph + bold theme label (`customMessageLabel strong`) — with Tern `richAtom` metadata (click opens `SKILL.md`), atom-aware cursor/backspace/undo/word-motion handling, and canonical `/command` expansion when sending. Flags and inline completions still work after a chip.
+- **Question overlay legibility**: `ask_question` overlay now uses an opaque card surface and stronger dim backdrop instead of the see-through modal glass, so the question text and options are readable over the transcript.
+- **Larger question panel with minimize / resume**: the `ask_question` popup now uses a wider (940px) card, readable option rows, question tabs (`Q1`, `Q2`, answered ✓), single/multi-select badges and Recommended markers. Press `m` (or click **Minimize**) to collapse it into a slim top bar that leaves the chat visible; press `m` / `Enter` / `Esc` or click **Resume** (or any question tab) to reopen the exact question with all answers kept, so questions can be revisited and re-answered before submitting.
+- **OMP-style web search tool cards**: Antigravity `search_web` calls render as a rich Web search card with `Parallel · N sources` meta and a 3-column source grid (letter badge, domain · age, 2-line linked title) using Tern's built-in OMP source sheet; Supports `Cards` (grid), `List` (stacked rows), and `Summary` (answer text only) layouts, clickable links, and `No sources returned` fallback. Search calls are detected from `search_web`/`web_search` names, `Web search` titles, or `{domain, query}` search inputs, and sources are parsed from structured `rawOutput`, `resource_link` citations, and Markdown source lists.
+- **Tool call display & suggested presets in Settings**: Preferences › Display › **Transcript & Tools** now has **Tool call display** (`OMP Cards` / `Compact` / `Minimal`) and **Web search results** (`Cards` / `List` / `Summary`) controls. A **Suggested preset** row summarises the tools used in the current session (e.g. `search_web ×3 · read_file ×12`) and applies a matching preset — **Web research** (rich source cards), **Coding** (rich file/diff cards with compact web list), or **OMP Cards** when no calls exist — with a toast confirmation.
+
+### Fixed
+
+- **Space toggling in `ask_question`**: pressing Space now toggles multi-select options when Tern delivers the raw space key event (previously only Kitty `space` events were recognized); preferences controls accept raw space the same way.
+
 ## 1.1.0 — 2026-12-31
 
 OMP-style local workflow release: interactive questions, Agent Hub, Session Explorer, advanced Git UI, and fixed effort slider ordering.

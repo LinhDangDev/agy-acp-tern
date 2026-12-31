@@ -280,9 +280,15 @@ export function buildLayerRegion(ctx: LayerContext): TspNode {
 }
 
 function buildQuestionOverlay(state: QuestionPopupState): TspNode {
+  if (state.minimized) return buildQuestionMinimizedOverlay(state);
   const qIdx = state.activeIndex;
   const q = getActiveQuestion(state);
   const ans = state.answers[qIdx] ?? { selected: [] };
+  const total = state.questions.length;
+  const answeredCount = state.questions.reduce(
+    (n, _, idx) => n + (isQuestionAnswered(state, idx) ? 1 : 0),
+    0,
+  );
 
   const headerRowChildren: TspNode[] = [
     {
@@ -297,15 +303,24 @@ function buildQuestionOverlay(state: QuestionPopupState): TspNode {
         key: "title",
         spans: [
           {
-            t:
-              state.questions.length > 1
-                ? `Question ${qIdx + 1} of ${state.questions.length}`
-                : "Choose an option",
+            t: total > 1 ? `Question ${qIdx + 1} of ${total}` : "Question",
             s: "strong",
           },
         ],
       },
     },
+    ...(total > 1
+      ? [
+          {
+            id: "layer.question.head.progress",
+            k: "text",
+            p: {
+              key: "progress",
+              spans: [{ t: `${answeredCount}/${total} answered`, s: "muted" }],
+            },
+          },
+        ]
+      : []),
     {
       id: "layer.question.head.fill",
       k: "spacer",
@@ -332,8 +347,8 @@ function buildQuestionOverlay(state: QuestionPopupState): TspNode {
   ];
 
   // Question tabs when multiple questions are presented together
-  if (state.questions.length > 1) {
-    const tabNodes: TspNode[] = state.questions.map((_, idx) => {
+  if (total > 1) {
+    const tabNodes: TspNode[] = state.questions.map((item, idx) => {
       const active = idx === qIdx;
       const done = isQuestionAnswered(state, idx);
       return {
@@ -343,8 +358,8 @@ function buildQuestionOverlay(state: QuestionPopupState): TspNode {
           align: "center",
           gap: "xs",
           key: `tab-${idx}`,
-          role: "omp.btn",
-          tone: active ? "accent" : done ? "success" : "muted",
+          role: active ? "omp.ask.tab.active" : "omp.ask.tab",
+          title: `Q${idx + 1}: ${item.question}`,
           actions: { click: `q-tab:${idx}` },
         },
         c: [
@@ -503,7 +518,7 @@ function buildQuestionOverlay(state: QuestionPopupState): TspNode {
   bodyChildren.push({
     id: "layer.question.options",
     k: "col",
-    p: { gap: "xs", key: "options" },
+    p: { gap: "sm", key: "options", role: "omp.ask.options" },
     c: optionNodes,
   });
 
@@ -524,10 +539,26 @@ function buildQuestionOverlay(state: QuestionPopupState): TspNode {
         { id: "layer.question.foot.dismiss.keys", k: "kbd", p: { keys: ["escape"], key: "keys" } },
       ],
     },
+    {
+      id: "layer.question.foot.minimize",
+      k: "row",
+      p: {
+        align: "center",
+        gap: "xs",
+        key: "minimize",
+        role: "omp.btn",
+        title: "Minimize to view chat and re-open any question (m)",
+        actions: { click: "q-minimize" },
+      },
+      c: [
+        { id: "layer.question.foot.minimize.label", k: "text", p: { text: "Minimize", key: "label" } },
+        { id: "layer.question.foot.minimize.keys", k: "kbd", p: { keys: ["m"], key: "keys" } },
+      ],
+    },
     { id: "layer.question.foot.fill", k: "spacer", p: { grow: 1, key: "fill" } },
   ];
 
-  if (state.questions.length > 1) {
+  if (total > 1) {
     footChildren.push(
       {
         id: "layer.question.foot.prev",
@@ -582,7 +613,7 @@ function buildQuestionOverlay(state: QuestionPopupState): TspNode {
 
   const submitText = state.editingCustom
     ? "Save & continue"
-    : state.questions.length > 1 && qIdx < state.questions.length - 1
+    : total > 1 && qIdx < total - 1
       ? "Confirm & Submit All"
       : "Submit Answer";
 
@@ -618,7 +649,7 @@ function buildQuestionOverlay(state: QuestionPopupState): TspNode {
       {
         id: "layer.question.body",
         k: "col",
-        p: { gap: "md", key: "body" },
+        p: { gap: "md", key: "body", role: "omp.ask.body" },
         c: bodyChildren,
       },
       {
@@ -626,6 +657,139 @@ function buildQuestionOverlay(state: QuestionPopupState): TspNode {
         k: "row",
         p: { align: "center", gap: "sm", key: "foot", role: "omp.actions" },
         c: footChildren,
+      },
+    ],
+  };
+}
+
+/**
+ * Compact bar shown while the question panel is minimized: it leaves the chat visible
+ * and lets the user jump right back into any question (keeping answers) or resume.
+ */
+function buildQuestionMinimizedOverlay(state: QuestionPopupState): TspNode {
+  const total = state.questions.length;
+  const q = getActiveQuestion(state);
+  const answeredCount = state.questions.reduce(
+    (n, _, idx) => n + (isQuestionAnswered(state, idx) ? 1 : 0),
+    0,
+  );
+
+  const tabNodes: TspNode[] = state.questions.map((item, idx) => {
+    const active = idx === state.activeIndex;
+    const done = isQuestionAnswered(state, idx);
+    return {
+      id: `layer.question.min.tab.${idx}`,
+      k: "row",
+      p: {
+        align: "center",
+        gap: "xs",
+        key: `min-tab-${idx}`,
+        role: active ? "omp.ask.tab.active" : "omp.ask.tab",
+        title: `Q${idx + 1}: ${item.question}`,
+        actions: { click: `q-tab:${idx}` },
+      },
+      c: [
+        {
+          id: `layer.question.min.tab.${idx}.lbl`,
+          k: "text",
+          p: {
+            key: "lbl",
+            spans: [{ t: `${done ? "✓ " : ""}Q${idx + 1}`, s: active ? "strong" : undefined }],
+          },
+        },
+      ],
+    };
+  });
+
+  return {
+    id: "layer.question",
+    k: "overlay",
+    p: {
+      anchor: "top",
+      size: "lg",
+      modal: true,
+      key: "question",
+      role: "omp.overlay.question.minimized",
+    },
+    c: [
+      {
+        id: "layer.question.min.body",
+        k: "col",
+        p: { gap: "sm", key: "body" },
+        c: [
+          {
+            id: "layer.question.min.row",
+            k: "row",
+            p: { align: "center", gap: "sm", key: "row" },
+            c: [
+              {
+                id: "layer.question.min.icon",
+                k: "icon",
+                p: { name: "help", key: "icon", tone: "accent" },
+              },
+              {
+                id: "layer.question.min.title",
+                k: "text",
+                p: {
+                  key: "title",
+                  wrap: "none",
+                  spans: [
+                    { t: "Questions", s: "strong" },
+                    { t: ` · ${answeredCount}/${total} answered`, s: "muted" },
+                  ],
+                },
+              },
+              ...tabNodes,
+              { id: "layer.question.min.fill", k: "spacer", p: { grow: 1, key: "fill" } },
+              {
+                id: "layer.question.min.resume",
+                k: "row",
+                p: {
+                  align: "center",
+                  gap: "xs",
+                  key: "resume",
+                  role: "omp.btn",
+                  tone: "accent",
+                  title: "Resume questions (m)",
+                  actions: { click: "q-restore" },
+                },
+                c: [
+                  { id: "layer.question.min.resume.label", k: "text", p: { text: "Resume", key: "label" } },
+                  { id: "layer.question.min.resume.keys", k: "kbd", p: { keys: ["m"], key: "keys" } },
+                ],
+              },
+              {
+                id: "layer.question.min.dismiss",
+                k: "row",
+                p: {
+                  align: "center",
+                  gap: "xs",
+                  key: "dismiss",
+                  role: "omp.btn",
+                  title: "Dismiss questions (Antigravity continues without answers)",
+                  actions: { click: "q-dismiss" },
+                },
+                c: [
+                  { id: "layer.question.min.dismiss.label", k: "text", p: { text: "Dismiss", key: "label" } },
+                ],
+              },
+            ],
+          },
+          {
+            id: "layer.question.min.preview",
+            k: "text",
+            p: {
+              key: "preview",
+              role: "omp.ask.min.preview",
+              lines: 1,
+              truncate: "end",
+              wrap: "none",
+              spans: [{ t: `Q${state.activeIndex + 1} · ${q.question}`, s: "muted" }],
+              actions: { click: "q-restore" },
+              title: "Click to resume questions",
+            },
+          },
+        ],
       },
     ],
   };
