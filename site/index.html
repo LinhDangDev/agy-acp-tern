@@ -119,18 +119,23 @@
             <h1 id="hero-title">The <em>OMP-style</em> terminal UI for Antigravity.</h1>
             <p class="lead">A Tern Surface Protocol frontend and transparent ACP proxy for <code>agy acp</code>: skills, agents, sessions, git, and usage, all local.</p>
             <div class="hero-install">
+              <div class="install-platform" role="group" aria-label="Install script for your platform">
+                <button class="platform-btn is-on" type="button" data-hero-os="linux" aria-pressed="true">
+                  <span class="platform-shell">sh</span>
+                  <span class="platform-name">Linux</span>
+                </button>
+                <button class="platform-btn" type="button" data-hero-os="windows" aria-pressed="false">
+                  <span class="platform-shell">ps1</span>
+                  <span class="platform-name">Windows</span>
+                </button>
+              </div>
               <div class="install-line">
-                <span class="install-prompt" aria-hidden="true">$</span>
+                <span class="install-prompt" id="hero-install-prompt" aria-hidden="true">$</span>
                 <code id="hero-install-cmd">curl -fsSL https://raw.githubusercontent.com/LinhDangDev/agy-acp-tern/main/install.sh | sh</code>
                 <button class="copy" type="button" data-copy="hero-install-cmd" aria-label="Copy install command">
                   <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
                   <span class="copy-label">Copy</span>
                 </button>
-              </div>
-              <div class="install-os" role="group" aria-label="Install command platform">
-                <button class="os-btn is-on" type="button" data-hero-os="linux" aria-pressed="true">sh</button>
-                <button class="os-btn" type="button" data-hero-os="windows" aria-pressed="false">ps1</button>
-                <span class="os-note">Linux · Windows</span>
               </div>
             </div>
             <div class="hero-cta">

@@ -111,20 +111,33 @@
   /* ---------- Hero install platform switch ---------- */
 
   const heroCmd = document.getElementById("hero-install-cmd");
+  const heroPrompt = document.getElementById("hero-install-prompt");
   const heroOsButtons = Array.from(document.querySelectorAll("[data-hero-os]"));
   if (heroCmd && heroOsButtons.length) {
-    const sourceIds = { linux: "code-linux", windows: "code-windows" };
-    heroOsButtons.forEach((button) => {
-      button.addEventListener("click", () => {
-        const sourceId = sourceIds[button.dataset.heroOs];
-        const source = sourceId ? document.getElementById(sourceId) : null;
-        if (!source) return;
-        heroCmd.textContent = source.textContent.trim();
-        heroOsButtons.forEach((other) => {
-          const on = other === button;
-          other.classList.toggle("is-on", on);
-          other.setAttribute("aria-pressed", String(on));
-        });
+    const heroPlatforms = {
+      linux: { source: "code-linux", prompt: "$" },
+      windows: { source: "code-windows", prompt: "PS>" },
+    };
+    const selectHeroPlatform = (button) => {
+      const platform = heroPlatforms[button.dataset.heroOs];
+      const source = platform ? document.getElementById(platform.source) : null;
+      if (!source) return;
+      heroCmd.textContent = source.textContent.trim();
+      if (heroPrompt) heroPrompt.textContent = platform.prompt;
+      heroOsButtons.forEach((other) => {
+        const on = other === button;
+        other.classList.toggle("is-on", on);
+        other.setAttribute("aria-pressed", String(on));
+      });
+    };
+    heroOsButtons.forEach((button, i) => {
+      button.addEventListener("click", () => selectHeroPlatform(button));
+      button.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+        event.preventDefault();
+        const next = heroOsButtons[(i + (event.key === "ArrowRight" ? 1 : heroOsButtons.length - 1)) % heroOsButtons.length];
+        selectHeroPlatform(next);
+        next.focus();
       });
     });
   }

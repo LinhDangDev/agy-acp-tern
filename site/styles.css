@@ -648,6 +648,60 @@ li code {
   margin: 22px 0 20px;
 }
 
+.install-platform {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 8px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.platform-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--ink-3);
+  font: 500 0.6875rem/1 var(--font-mono);
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: color 0.16s var(--ease), background-color 0.16s var(--ease),
+    box-shadow 0.16s var(--ease);
+}
+
+.platform-btn:hover {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+
+.platform-btn.is-on {
+  color: var(--ink);
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 50%, transparent);
+}
+
+.platform-shell {
+  color: inherit;
+  font-weight: 500;
+  transition: color 0.16s var(--ease);
+}
+
+.platform-btn:hover .platform-shell,
+.platform-btn.is-on .platform-shell {
+  color: var(--accent);
+}
+
+.platform-btn:active {
+  transform: translateY(0.5px);
+}
+
 .install-line {
   min-width: 0;
   display: flex;
@@ -685,44 +739,6 @@ li code {
   color: var(--code-fg);
   font: inherit;
   overflow-wrap: break-word;
-}
-
-.install-os {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-top: 8px;
-  font-family: var(--font-mono);
-  font-size: 0.6875rem;
-  color: var(--ink-3);
-}
-
-.os-btn {
-  padding: 3px 7px;
-  border: 0;
-  border-radius: var(--r-key);
-  background: transparent;
-  color: var(--ink-3);
-  font: inherit;
-  cursor: pointer;
-  transition: color 0.16s var(--ease), background-color 0.16s var(--ease);
-}
-
-.os-btn:hover {
-  color: var(--ink);
-  background: var(--surface-2);
-}
-
-.os-btn.is-on {
-  color: var(--accent);
-  background: var(--surface-2);
-  box-shadow: inset 0 -1px 0 var(--accent);
-}
-
-.os-note {
-  margin-left: 8px;
-  color: var(--ink-3);
-  opacity: 0.8;
 }
 
 .hero-cta {
