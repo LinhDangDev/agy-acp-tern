@@ -28,7 +28,9 @@ const server = Bun.serve({
     const url = new URL(request.url);
     const pathname = decodeURIComponent(url.pathname);
     const filePath = resolveFile(pathname);
-    const base = pathname.startsWith("/assets/") ? docs : site;
+    const sharedAsset =
+      pathname.startsWith("/assets/screenshots/") || /^\/assets\/icon\.(png|svg|ico)$/.test(pathname);
+    const base = sharedAsset ? docs : site;
     if (filePath !== base && !filePath.startsWith(base + sep)) {
       return new Response("Not found", { status: 404 });
     }

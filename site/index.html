@@ -5,9 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>agy-omp - OMP-style terminal UI and ACP proxy for Antigravity</title>
   <meta name="description" content="agy-omp brings an OMP-style Tern Surface Protocol UI and a transparent ACP stdio proxy to Google Antigravity (agy acp): skill chips, Agent Hub, Session Explorer, Git UI, slash commands, and local-only workflow tools.">
-  <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f5f8">
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#080c13">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#08090d">
   <meta property="og:type" content="website">
   <meta property="og:title" content="agy-omp - OMP-style terminal UI for Antigravity">
   <meta property="og:description" content="A Tern Surface Protocol frontend and transparent ACP stdio proxy for Google Antigravity (agy acp). Skills, agents, sessions, git, and usage, all local.">
@@ -15,14 +14,19 @@
   <meta property="og:image" content="https://linhdangdev.github.io/agy-acp-tern/assets/screenshots/welcome.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/icon.png" type="image/png">
+  <link rel="preload" as="font" type="font/woff2" href="assets/fonts/GeistVariable.woff2" crossorigin>
+  <link rel="preload" as="font" type="font/ttf" href="assets/fonts/GeistItalicVariable.ttf" crossorigin>
+  <link rel="preload" as="font" type="font/woff2" href="assets/fonts/IoskeleyMonoTerm-Regular.woff2" crossorigin>
   <link rel="preload" as="image" href="assets/screenshots/welcome.png" fetchpriority="high">
   <link rel="stylesheet" href="styles.css">
   <script>
     (function () {
+      var theme = "dark";
       try {
-        var t = localStorage.getItem("agy-omp-theme");
-        if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+        var stored = localStorage.getItem("agy-omp-theme");
+        if (stored === "light" || stored === "dark") theme = stored;
       } catch (e) {}
+      document.documentElement.dataset.theme = theme;
       document.documentElement.classList.add("js");
     })();
   </script>
@@ -55,30 +59,34 @@
   </svg>
 
   <header class="site-header">
-    <div class="wrap header-inner">
-      <a class="brand" href="#top" aria-label="agy-omp home">
-        <img src="assets/icon.svg" width="30" height="30" alt="">
-        <span>agy-omp</span>
-      </a>
-      <nav class="nav" aria-label="Primary">
-        <a href="#ways">Overview</a>
-        <a href="#features">Features</a>
-        <a href="#explore">Workspace</a>
-        <a href="#screenshots">Screenshots</a>
-        <a href="#commands">Commands</a>
-        <a href="#install">Install</a>
-      </nav>
-      <div class="header-actions">
-        <a class="btn btn-small btn-quiet" href="https://github.com/LinhDangDev/agy-acp-tern" rel="noopener" aria-label="agy-omp on GitHub">
-          <svg class="icon" aria-hidden="true"><use href="#i-brand-github"/></svg>
-          <span>GitHub</span>
+    <div class="wrap">
+      <div class="header-inner">
+        <a class="brand" href="#top" aria-label="agy-omp home">
+          <img src="assets/icon.svg" width="24" height="24" alt="">
+          <span class="brand-name">agy-omp</span>
         </a>
-        <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch theme" title="Switch theme">
-          <svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg>
-        </button>
-        <button class="icon-btn menu-btn" id="menu-toggle" type="button" popovertarget="mobile-nav" aria-controls="mobile-nav" aria-label="Open navigation menu">
-          <svg class="icon" aria-hidden="true"><use href="#i-menu-2"/></svg>
-        </button>
+        <span class="topbar-slash" aria-hidden="true">/</span>
+        <span class="topbar-tag">Tern · Antigravity</span>
+        <nav class="nav" aria-label="Primary">
+          <a href="#ways">Overview</a>
+          <a href="#features">Features</a>
+          <a href="#explore">Workspace</a>
+          <a href="#screenshots">Screenshots</a>
+          <a href="#commands">Commands</a>
+          <a href="#install">Install</a>
+        </nav>
+        <div class="header-actions">
+          <a class="btn btn-small btn-quiet" href="https://github.com/LinhDangDev/agy-acp-tern" rel="noopener" aria-label="agy-omp on GitHub">
+            <svg class="icon" aria-hidden="true"><use href="#i-brand-github"/></svg>
+            <span>GitHub</span>
+          </a>
+          <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch theme" title="Switch theme">
+            <svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg>
+          </button>
+          <button class="icon-btn menu-btn" id="menu-toggle" type="button" popovertarget="mobile-nav" aria-controls="mobile-nav" aria-label="Open navigation menu">
+            <svg class="icon" aria-hidden="true"><use href="#i-menu-2"/></svg>
+          </button>
+        </div>
       </div>
     </div>
   </header>
@@ -107,8 +115,24 @@
       <div class="wrap">
         <div class="hero-grid">
           <div class="hero-copy">
-            <h1 id="hero-title">The OMP-style terminal UI for Antigravity.</h1>
+            <p class="kicker"><span class="kicker-num">00</span> Tern Surface Protocol · ACP proxy</p>
+            <h1 id="hero-title">The <em>OMP-style</em> terminal UI for Antigravity.</h1>
             <p class="lead">A Tern Surface Protocol frontend and transparent ACP proxy for <code>agy acp</code>: skills, agents, sessions, git, and usage, all local.</p>
+            <div class="hero-install">
+              <div class="install-line">
+                <span class="install-prompt" aria-hidden="true">$</span>
+                <code id="hero-install-cmd">curl -fsSL https://raw.githubusercontent.com/LinhDangDev/agy-acp-tern/main/install.sh | sh</code>
+                <button class="copy" type="button" data-copy="hero-install-cmd" aria-label="Copy install command">
+                  <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+                  <span class="copy-label">Copy</span>
+                </button>
+              </div>
+              <div class="install-os" role="group" aria-label="Install command platform">
+                <button class="os-btn is-on" type="button" data-hero-os="linux" aria-pressed="true">sh</button>
+                <button class="os-btn" type="button" data-hero-os="windows" aria-pressed="false">ps1</button>
+                <span class="os-note">Linux · Windows</span>
+              </div>
+            </div>
             <div class="hero-cta">
               <a class="btn btn-primary" href="#install">
                 Install agy-omp
@@ -132,10 +156,10 @@
           </div>
         </div>
         <ul class="facts">
-          <li><svg class="icon" aria-hidden="true"><use href="#i-terminal-2"/></svg><span>Standalone CLI and Tern plugin</span></li>
-          <li><svg class="icon" aria-hidden="true"><use href="#i-device-desktop"/></svg><span>Windows x64, Linux x64 and arm64</span></li>
-          <li><svg class="icon" aria-hidden="true"><use href="#i-license"/></svg><span>MIT licensed</span></li>
-          <li><svg class="icon" aria-hidden="true"><use href="#i-shield-check"/></svg><span>Local-only additions</span></li>
+          <li><span class="fact-k">Surface</span><span class="fact-v">Standalone CLI + Tern plugin</span></li>
+          <li><span class="fact-k">Builds</span><span class="fact-v">Windows x64 · Linux x64 + arm64</span></li>
+          <li><span class="fact-k">License</span><span class="fact-v">MIT</span></li>
+          <li><span class="fact-k">Scope</span><span class="fact-v">Local-only additions</span></li>
         </ul>
       </div>
     </section>
@@ -143,6 +167,7 @@
     <section class="section" id="ways" aria-labelledby="ways-title">
       <div class="wrap">
         <div class="section-head reveal">
+          <p class="kicker"><span class="kicker-num">01</span> Overview</p>
           <h2 class="section-title" id="ways-title">Two ways to run it</h2>
           <p>Use the transparent proxy inside Tern's built-in ACP chat, or launch the standalone TSP frontend. One binary serves both commands.</p>
         </div>
@@ -215,6 +240,7 @@
     <section class="section section-alt" id="features" aria-labelledby="features-title">
       <div class="wrap">
         <div class="section-head reveal">
+          <p class="kicker"><span class="kicker-num">02</span> Release</p>
           <h2 class="section-title" id="features-title">New in 1.1.1</h2>
           <p>OMP-style detail for the composer and the ask_question panel, plus controls for how tool calls and search results render.</p>
         </div>
@@ -312,6 +338,7 @@
     <section class="section" id="explore" aria-labelledby="explore-title">
       <div class="wrap">
         <div class="section-head reveal">
+          <p class="kicker"><span class="kicker-num">03</span> Workspace</p>
           <h2 class="section-title" id="explore-title">Three views, one local workspace</h2>
           <p>Agent Hub, Session Explorer, and Git UI read Antigravity's existing local store or run local git commands. No writes, no tokens, no network.</p>
         </div>
@@ -386,6 +413,7 @@
       <div class="wrap">
         <div class="section-head section-head-row reveal">
           <div>
+            <p class="kicker"><span class="kicker-num">04</span> Screenshots</p>
             <h2 class="section-title" id="screenshots-title">Screenshots</h2>
             <p>Real captures of agy-omp running in Tern. Click any image to open it full size.</p>
           </div>
@@ -474,6 +502,7 @@
     <section class="section" id="commands" aria-labelledby="commands-title">
       <div class="wrap commands-grid">
         <div class="commands-intro reveal">
+          <p class="kicker"><span class="kicker-num">05</span> Commands</p>
           <h2 class="section-title" id="commands-title">Commands &amp; shortcuts</h2>
           <p>Type <code>/</code> for the palette. Recent commands live one <kbd>Enter</kbd> away, and every picker is reachable from a shortcut.</p>
           <a class="text-link" href="https://github.com/LinhDangDev/agy-acp-tern/blob/main/docs/SLASH_COMMANDS.md" rel="noopener">
@@ -562,6 +591,7 @@
     <section class="section section-alt" id="install" aria-labelledby="install-title">
       <div class="wrap">
         <div class="section-head reveal">
+          <p class="kicker"><span class="kicker-num">06</span> Install</p>
           <h2 class="section-title" id="install-title">Install</h2>
           <p>Prebuilt single-file binaries for Windows x64 and Linux x64 / arm64. Both installers verify the download against the release SHA256SUMS.</p>
         </div>
@@ -655,6 +685,7 @@ bun link</code></pre>
     <section class="section local-band" aria-labelledby="local-title">
       <div class="wrap local-grid">
         <div class="reveal">
+          <p class="kicker"><span class="kicker-num">07</span> Local-only</p>
           <h2 class="section-title" id="local-title">Local-only by design.</h2>
           <p class="lead">The added views read Antigravity's existing local store or call local git. They do not touch account auth, quota, telemetry, or network behavior.</p>
         </div>

@@ -108,6 +108,27 @@
     });
   });
 
+  /* ---------- Hero install platform switch ---------- */
+
+  const heroCmd = document.getElementById("hero-install-cmd");
+  const heroOsButtons = Array.from(document.querySelectorAll("[data-hero-os]"));
+  if (heroCmd && heroOsButtons.length) {
+    const sourceIds = { linux: "code-linux", windows: "code-windows" };
+    heroOsButtons.forEach((button) => {
+      button.addEventListener("click", () => {
+        const sourceId = sourceIds[button.dataset.heroOs];
+        const source = sourceId ? document.getElementById(sourceId) : null;
+        if (!source) return;
+        heroCmd.textContent = source.textContent.trim();
+        heroOsButtons.forEach((other) => {
+          const on = other === button;
+          other.classList.toggle("is-on", on);
+          other.setAttribute("aria-pressed", String(on));
+        });
+      });
+    });
+  }
+
   /* ---------- Tabs ---------- */
 
   document.querySelectorAll("[data-tabs]").forEach((container) => {
