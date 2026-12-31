@@ -102,6 +102,7 @@ import {
   DEFAULT_ORCH_EXECUTOR,
   DEFAULT_ORCH_PLANNER,
   DEFAULT_TOOL_PREVIEW_LINES,
+  getToolPresetSuggestion,
   getVisiblePrefsRows,
   PREFS_NODE_ID,
   PREFS_PAGE_ORDER,
@@ -349,6 +350,8 @@ const DEFAULT_SETTINGS: UiSettings = {
   attachmentStyle: "tile",
   autocompleteStyle: "bar",
   hostChips: [...DEFAULT_HOST_CHIPS],
+  toolCallStyle: "cards",
+  webSearchStyle: "cards",
 };
 
 const AGY_OMP_SURFACE_CSS = `
@@ -360,6 +363,117 @@ const AGY_OMP_SURFACE_CSS = `
 }
 .sf-overlay[data-role='omp.overlay.context'] .sf-stats {
   margin-bottom: 4px;
+}
+/* Question overlay: opaque sheet over the transcript so the ask_question prompt and options stay legible */
+.sf-overlay[data-role='omp.overlay.question'] > .sf-ov-dim {
+  background: rgb(0 0 0 / 50%);
+  backdrop-filter: blur(3px);
+}
+.sf-overlay[data-role='omp.overlay.question'] > .sf-ov-card {
+  background: light-dark(#f6f6f5, #17171a);
+  backdrop-filter: none;
+  width: min(940px, calc(100vw - 56px));
+  max-width: min(940px, calc(100vw - 56px));
+  padding: 22px 26px 18px;
+  border-radius: 16px;
+  box-shadow:
+    inset 0 0 0 1px var(--l3, rgb(255 255 255 / 12%)),
+    0 24px 64px rgb(0 0 0 / 55%);
+}
+.sf-overlay[data-role='omp.overlay.question'] [data-role='omp.ask.body'],
+.sf-overlay[data-role='omp.overlay.question'] [data-role='omp.ask.options'] {
+  width: 100%;
+  align-self: stretch;
+}
+.sf-overlay[data-role='omp.overlay.question'] [data-role='omp.ask.question'] {
+  font-size: 1.12rem;
+  line-height: 1.5;
+  font-weight: 600;
+}
+.sf-overlay[data-role='omp.overlay.question'] [data-role='omp.ask.option'],
+.sf-overlay[data-role='omp.overlay.question'] [data-role='omp.ask.option.active'] {
+  width: 100%;
+  box-sizing: border-box;
+  align-self: stretch;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--l2, rgb(255 255 255 / 10%));
+  background: var(--fill-1, rgb(255 255 255 / 3%));
+  font-size: 1.02rem;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.sf-overlay[data-role='omp.overlay.question'] [data-role='omp.ask.option']:hover {
+  background: var(--fill-2, rgb(255 255 255 / 6%));
+}
+.sf-overlay[data-role='omp.overlay.question'] [data-role='omp.ask.option.active'] {
+  background: var(--accent-tint, rgb(0 180 255 / 12%));
+  border-color: var(--accent-border, rgb(0 180 255 / 32%));
+}
+.sf-overlay[data-role='omp.overlay.question'] [data-role='omp.ask.tab'],
+.sf-overlay[data-role='omp.overlay.question'] [data-role='omp.ask.tab.active'] {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--l2, rgb(255 255 255 / 10%));
+  background: var(--fill-1, rgb(255 255 255 / 3%));
+  cursor: pointer;
+}
+.sf-overlay[data-role='omp.overlay.question'] [data-role='omp.ask.tab.active'] {
+  background: var(--accent-tint, rgb(0 180 255 / 12%));
+  border-color: var(--accent-border, rgb(0 180 255 / 32%));
+}
+.sf-overlay[data-role='omp.overlay.question.minimized'] > .sf-ov-dim {
+  background: transparent;
+  backdrop-filter: none;
+}
+.sf-overlay.at-top.sz-lg[data-role='omp.overlay.question.minimized'][data-role='omp.overlay.question.minimized'] > .sf-ov-card {
+  background: light-dark(#f6f6f5, #17171a);
+  backdrop-filter: none;
+  width: min(940px, calc(100vw - 56px));
+  max-width: min(940px, calc(100vw - 56px));
+  padding: 10px 14px;
+  border-radius: 12px;
+  box-shadow:
+    inset 0 0 0 1px var(--l3, rgb(255 255 255 / 12%)),
+    0 12px 32px rgb(0 0 0 / 45%);
+}
+.sf-overlay[data-role='omp.overlay.question.minimized'] [data-role='omp.ask.tab'],
+.sf-overlay[data-role='omp.overlay.question.minimized'] [data-role='omp.ask.tab.active'] {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--l2, rgb(255 255 255 / 10%));
+  background: var(--fill-1, rgb(255 255 255 / 3%));
+  cursor: pointer;
+}
+.sf-overlay[data-role='omp.overlay.question.minimized'] [data-role='omp.ask.tab.active'] {
+  background: var(--accent-tint, rgb(0 180 255 / 12%));
+  border-color: var(--accent-border, rgb(0 180 255 / 32%));
+}
+/* Web search sources use Tern's built-in OMP source grid/card sheet; only the
+   alternate list layout gets local styling here. */
+[data-role='omp.tool.sources.list'] {
+  gap: 6px;
+}
+[data-role='omp.tool.source.list'] {
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--l2, rgb(255 255 255 / 10%));
+  background: var(--fill-1, rgb(255 255 255 / 3%));
+  cursor: pointer;
+}
+[data-role='omp.tool.source.badge'] {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--fill-2, rgb(255 255 255 / 8%));
+  overflow: hidden;
+  flex: none;
 }
 `.trim();
 
@@ -457,6 +571,7 @@ export class AgyOmpApp {
       this.yoloMode = true;
     }
     this.commands = new CommandRegistry(this.settings.recentCommands ?? []);
+    this.editor.setSkillResolver((token) => this.resolveSkillToken(token));
     const agyCliSettings = readAgyCliSettings();
     this.savedAgyModel = typeof agyCliSettings.model === "string" ? agyCliSettings.model : undefined;
     this.orchestratorConfig = readOrchestratorConfig();
@@ -1604,6 +1719,7 @@ export class AgyOmpApp {
     state.activeIndex = nextIdx;
     state.cursorIndex = saved ?? (rec >= 0 ? rec : 0);
     state.editingCustom = false;
+    state.minimized = false;
   }
 
   private pickQuestionOption(state: QuestionPopupState, optionIdx: number): void {
@@ -1649,6 +1765,12 @@ export class AgyOmpApp {
       return;
     }
 
+    if (key.name === "m" && !key.ctrl && !key.alt && !key.meta) {
+      state.minimized = true;
+      this.scheduleRender();
+      return;
+    }
+
     if (key.name === "escape") {
       this.finishElicitation({ action: "cancel" });
       return;
@@ -1675,7 +1797,14 @@ export class AgyOmpApp {
       return;
     }
 
-    if (key.name === "space" && q.multiSelect && state.cursorIndex < q.options.length) {
+    if (
+      (key.name === "space" || key.name === " " || key.text === " ") &&
+      !key.ctrl &&
+      !key.alt &&
+      !key.meta &&
+      q.multiSelect &&
+      state.cursorIndex < q.options.length
+    ) {
       this.pickQuestionOption(state, state.cursorIndex);
       return;
     }
@@ -2963,8 +3092,23 @@ export class AgyOmpApp {
     }
   }
 
+  private resolveSkillToken(rawToken: string): { name: string; path?: string } | null {
+    const clean = rawToken.trim();
+    if (!clean) return null;
+    const lookup = clean.toLowerCase().startsWith("skill:") ? clean.slice(6) : clean;
+    const entry = this.commands.getByName(lookup);
+    if (!entry) return null;
+    const isSkillCategory =
+      entry.category === "project" ||
+      entry.category === "ck" ||
+      entry.category === "omp" ||
+      entry.category === "skill";
+    if (!isSkillCategory && !entry.skillPath) return null;
+    return { name: entry.name, ...(entry.skillPath ? { path: entry.skillPath } : {}) };
+  }
+
   private async submitDraft(): Promise<void> {
-    const raw = this.editor.text.trim();
+    const raw = this.editor.toPromptText().trim();
     const images = [...this.attachedImages];
     if (!raw && images.length === 0) return;
 
@@ -4033,7 +4177,46 @@ export class AgyOmpApp {
       effortSteps: effortBar?.steps ?? [],
       orchestrator: this.orchestratorConfig,
       isOrchestrator: this.isOrchestratorActive(),
+      toolUsage: this.getToolUsageCounts(),
     };
+  }
+
+  private getToolUsageCounts(): Record<string, number> {
+    const counts: Record<string, number> = {};
+    for (const item of this.items) {
+      if (item.kind !== "tool") continue;
+      const tool = item.data;
+      const rawName = (tool.name || "").trim().toLowerCase();
+      const titleLow = (tool.title || "").trim().toLowerCase();
+      let key = rawName && rawName !== "other" && rawName !== "tool" ? rawName : "";
+      if (
+        rawName.includes("search_web") ||
+        rawName.includes("web_search") ||
+        rawName.includes("websearch") ||
+        titleLow.includes("web search") ||
+        titleLow.includes("search web") ||
+        rawName === "fetch"
+      ) {
+        key = "search_web";
+      } else if (!key) {
+        if (titleLow.includes("ask") && titleLow.includes("question")) {
+          key = "ask_question";
+        } else {
+          key = tool.kind && tool.kind !== "other" ? tool.kind : titleLow || "tool";
+        }
+      }
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  private applyToolPresetFromUsage(): void {
+    const preset = getToolPresetSuggestion(this.getToolUsageCounts());
+    this.settings.toolCallStyle = preset.toolCallStyle;
+    this.settings.webSearchStyle = preset.webSearchStyle;
+    saveSettings(this.settings);
+    this.scheduleRender();
+    this.showToast("success", `Applied ${preset.title}`, preset.detail);
   }
 
   private async applyPrefsChange(itemId: string, value: unknown): Promise<void> {
@@ -4096,6 +4279,15 @@ export class AgyOmpApp {
     } else if (itemId === "ui:diffMode") {
       this.settings.diffMode =
         value === "unified" || value === "split" ? value : "auto";
+    } else if (itemId === "ui:toolCallStyle") {
+      this.settings.toolCallStyle =
+        value === "compact" || value === "minimal" ? value : "cards";
+    } else if (itemId === "ui:webSearchStyle") {
+      this.settings.webSearchStyle =
+        value === "list" || value === "summary" ? value : "cards";
+    } else if (itemId === "ui:applyToolPreset") {
+      this.applyToolPresetFromUsage();
+      return;
     } else if (itemId === "ui:foldThinking") {
       this.settings.foldThinking = value === null ? false : Boolean(value);
     } else if (itemId === "ui:toolPreviewLines") {
@@ -4514,7 +4706,7 @@ export class AgyOmpApp {
       const allFlags = this.commands.getFlagsForCommand(trigger.commandName);
       if (allFlags.length === 0) return null;
 
-      const existingTokens = new Set(this.editor.text.split(/\s+/));
+      const existingTokens = new Set(this.editor.toPromptText().split(/\s+/));
       const available = allFlags.filter((f) => !existingTokens.has(f.flag));
       if (available.length === 0) return null;
 
@@ -4800,7 +4992,19 @@ export class AgyOmpApp {
 
     // 2b. Interactive Question Popup keys (elicitation/create from ask_question)
     if (this.overlay.type === "question") {
-      this.handleQuestionPopupKey(this.overlay.state, key);
+      const qState = this.overlay.state;
+      if (qState.minimized) {
+        if (
+          key.name === "escape" ||
+          key.name === "enter" ||
+          (key.name === "m" && !key.ctrl && !key.alt && !key.meta)
+        ) {
+          qState.minimized = false;
+          this.scheduleRender();
+        }
+        return;
+      }
+      this.handleQuestionPopupKey(qState, key);
       return;
     }
 
@@ -5272,7 +5476,10 @@ export class AgyOmpApp {
       return;
     }
 
-    if (key.name === "enter" || (key.name === "space" && state.query.length === 0)) {
+    if (
+      key.name === "enter" ||
+      ((key.name === "space" || key.name === " " || key.text === " ") && state.query.length === 0)
+    ) {
       if (!focusedRow || focusedRow.disabled) return;
       state.focus = focusedRow.id;
       if (focusedRow.control.k === "switch") {
@@ -5297,6 +5504,8 @@ export class AgyOmpApp {
           this.overlay = { type: "none" };
           this.syncFocus();
           void this.reloadOrchestratorSession();
+        } else if (focusedRow.control.act === "apply-tool-preset") {
+          this.applyToolPresetFromUsage();
         }
       } else if (focusedRow.control.k === "multi") {
         const firstOpt = focusedRow.control.options[0];
@@ -5710,6 +5919,17 @@ export class AgyOmpApp {
           this.finishElicitation({ action: "cancel" });
           return;
         }
+        if (ev.act === "q-minimize") {
+          state.minimized = true;
+          state.editingCustom = false;
+          this.scheduleRender();
+          return;
+        }
+        if (ev.act === "q-restore") {
+          state.minimized = false;
+          this.scheduleRender();
+          return;
+        }
         if (ev.act === "q-submit") {
           if (state.editingCustom) {
             const res = commitCustomQuestionAnswer(state);
@@ -6009,9 +6229,8 @@ export class AgyOmpApp {
         if (Number.isFinite(pasteNum)) {
           const target = this.pastedTexts.find((p) => p.n === pasteNum);
           this.pastedTexts = this.pastedTexts.filter((p) => p.n !== pasteNum);
-          if (target && this.editor.text.includes(target.token)) {
-            const nextText = this.editor.text.split(target.token).join("");
-            this.editor.setText(nextText, Math.min(this.editor.cursor, nextText.length));
+          if (target) {
+            this.editor.removeToken(target.token);
           }
           this.scheduleRender();
         }
@@ -6170,6 +6389,8 @@ export class AgyOmpApp {
         this.overlay = { type: "none" };
         this.syncFocus();
         void this.reloadOrchestratorSession();
+      } else if (ev.act === "apply-tool-preset") {
+        this.applyToolPresetFromUsage();
       }
       return;
     }
@@ -6237,8 +6458,10 @@ export class AgyOmpApp {
     if (this.overlay.type === "none" && !this.pendingPermission) {
       ghost = comp
         ? computeGhostText(comp)
-        : computeInlineArgHint(this.editor.text, this.editor.cursor, (c) =>
-            this.commands.getInputHint(c),
+        : computeInlineArgHint(
+            this.editor.toPromptText(),
+            this.editor.getPromptCursor(),
+            (c) => this.commands.getInputHint(c),
           );
     }
 

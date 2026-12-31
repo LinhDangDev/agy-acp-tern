@@ -92,6 +92,102 @@ describe("EditorState", () => {
     expect(ed.getCompletionTrigger()).toBeNull();
   });
 
+  test("renders skill commands as OMP-style atoms and expands them on send", () => {
+    const ed = new EditorState();
+    ed.setSkillResolver((token) => {
+      const name = token.startsWith("skill:") ? token.slice(6) : token;
+      if (name === "ck:fable-thinking") {
+        return { name: "ck:fable-thinking", path: "/skills/fable/SKILL.md" };
+      }
+      if (name === "ck:cook") return { name: "ck:cook" };
+      return null;
+    });
+
+    // Typing a token at the end stays raw until a delimiter arrives.
+    ed.insert("/ck:fable-thinking");
+    expect(ed.atoms).toHaveLength(0);
+    ed.insert(" ");
+    expect(ed.text).toBe("\uF0EB ck:fable-thinking ");
+    expect(ed.cursor).toBe(ed.text.length);
+    expect(ed.toPromptText()).toBe("/ck:fable-thinking ");
+    expect(ed.getDecorations()).toEqual([
+      {
+        from: 0,
+        to: "\uF0EB ck:fable-thinking".length,
+        s: "customMessageLabel strong",
+        atom: true,
+        richAtom: { type: "skill", name: "ck:fable-thinking", path: "/skills/fable/SKILL.md" },
+        plain: "/ck:fable-thinking",
+      },
+    ]);
+
+    // Backspace at the atom boundary deletes the whole atom.
+    ed.backspace();
+    expect(ed.text).toBe("\uF0EB ck:fable-thinking");
+    ed.backspace();
+    expect(ed.text).toBe("");
+    expect(ed.atoms).toHaveLength(0);
+
+    // /skill: aliases resolve to the canonical skill name, keeping the typed plain token.
+    ed.insert("/skill:ck-cook");
+    ed.insert(" ");
+    expect(ed.atoms).toHaveLength(0);
+    ed.clear();
+    ed.insert("/skill:ck:cook ");
+    expect(ed.text).toBe("\uF0EB ck:cook ");
+    expect(ed.toPromptText()).toBe("/skill:ck:cook ");
+  });
+
+  test("supports flag completion, cursor jumps and canonical submit after a skill atom", () => {
+    const ed = new EditorState();
+    ed.setSkillResolver((token) =>
+      token === "ck:cook" ? { name: "ck:cook", path: "/skills/cook/SKILL.md" } : null,
+    );
+
+    ed.insert("/ck:cook ");
+    expect(ed.atoms).toHaveLength(1);
+    ed.insert("--t");
+    const trig = ed.getCompletionTrigger();
+    expect(trig).toMatchObject({
+      kind: "flag",
+      query: "--t",
+      commandName: "ck:cook",
+    });
+    ed.applyCompletion(trig!, "--tdd ");
+    expect(ed.getPromptCursor()).toBe(ed.toPromptText().length);
+    expect(ed.toPromptText()).toBe("/ck:cook --tdd ");
+
+    // Cursor navigation jumps over the atom as one unit.
+    ed.moveEnd(true);
+    ed.moveLeft();
+    ed.moveLeft();
+    // Undo restores the atom snapshot before the flag completion.
+    expect(ed.undo()).toBe(true);
+    expect(ed.atoms).toHaveLength(1);
+    expect(ed.toPromptText()).toBe("/ck:cook --t");
+  });
+
+  test("history round-trip keeps skill atoms and removing a paste token preserves them", () => {
+    const ed = new EditorState();
+    ed.setSkillResolver((token) =>
+      token === "ck:cook" ? { name: "ck:cook" } : null,
+    );
+    ed.recordHistory("/ck:cook run tests");
+    ed.insert("/ck:cook ");
+    ed.insert("[Paste #1]");
+    expect(ed.atoms).toHaveLength(1);
+    expect(ed.removeToken("[Paste #1]")).toBe(true);
+    expect(ed.text).toBe("\uF0EB ck:cook ");
+    expect(ed.toPromptText()).toBe("/ck:cook ");
+
+    ed.historyPrev();
+    expect(ed.atoms).toHaveLength(1);
+    expect(ed.toPromptText()).toBe("/ck:cook run tests");
+    ed.historyNext();
+    expect(ed.atoms).toHaveLength(1);
+    expect(ed.toPromptText()).toBe("/ck:cook ");
+  });
+
   test("supports redo, kill-line, and yank ring", () => {
     const ed = new EditorState();
     ed.insert("hello world");

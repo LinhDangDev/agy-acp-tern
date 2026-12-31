@@ -91,6 +91,7 @@ describe("Antigravity ask_question elicitation popup", () => {
 
     expect(state.activeIndex).toBe(0);
     expect(state.cursorIndex).toBe(0);
+    expect(state.minimized).toBe(false);
     expect(state.answers[0]?.selected).toEqual([0]);
 
     // Picking Blue on Q1 advances to Q2 without submitting yet.

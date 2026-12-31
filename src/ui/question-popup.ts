@@ -36,6 +36,8 @@ export interface QuestionPopupState {
   answers: Record<number, QuestionAnswerEntry>;
   editingCustom: boolean;
   customDraft: string;
+  /** True while the question panel is collapsed into the compact bottom bar to view chat. */
+  minimized: boolean;
 }
 
 function stripInlineMd(raw: string): string {
@@ -170,6 +172,7 @@ export function createQuestionPopupState(questions: InteractiveQuestion[]): Ques
     answers,
     editingCustom: false,
     customDraft: "",
+    minimized: false,
   };
 }
 

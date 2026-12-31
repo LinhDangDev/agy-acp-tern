@@ -117,6 +117,71 @@ export interface PrefsBuildContext {
   effortSteps: Array<{ id: string; label: string }>;
   orchestrator: AgyOrchestratorConfig;
   isOrchestrator: boolean;
+  /** Tool call counts observed in the current session (raw tool name → count). */
+  toolUsage?: Record<string, number>;
+}
+
+export interface ToolPresetSuggestion {
+  id: "web-research" | "coding" | "balanced";
+  title: string;
+  detail: string;
+  toolCallStyle: "cards" | "compact" | "minimal";
+  webSearchStyle: "cards" | "list" | "summary";
+}
+
+/**
+ * Suggests a transcript tool-call preset from the tools observed in the current session.
+ */
+export function getToolPresetSuggestion(usage?: Record<string, number>): ToolPresetSuggestion {
+  const entries = Object.entries(usage ?? {})
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1]);
+  const total = entries.reduce((sum, [, n]) => sum + n, 0);
+  const sumWhere = (pred: (name: string) => boolean) =>
+    entries.filter(([name]) => pred(name.toLowerCase())).reduce((sum, [, n]) => sum + n, 0);
+  const web = sumWhere(
+    (n) => n.includes("search_web") || n.includes("web_search") || n.includes("websearch"),
+  );
+  const fileOrExec = sumWhere(
+    (n) =>
+      !/web/i.test(n) &&
+      /read|view|edit|write|replace|grep|glob|list_dir|search|run_command|bash|shell|command/.test(n),
+  );
+
+  if (total === 0) {
+    return {
+      id: "balanced",
+      title: "OMP Cards",
+      detail: "Rich cards for web source grids, diffs, and tool output",
+      toolCallStyle: "cards",
+      webSearchStyle: "cards",
+    };
+  }
+  if (web > 0 && web >= total * 0.2) {
+    return {
+      id: "web-research",
+      title: "Web research",
+      detail: "3-column web source cards + rich OMP tool cards",
+      toolCallStyle: "cards",
+      webSearchStyle: "cards",
+    };
+  }
+  if (fileOrExec > 0) {
+    return {
+      id: "coding",
+      title: "Coding",
+      detail: "Rich file/diff cards with web results as a compact list",
+      toolCallStyle: "cards",
+      webSearchStyle: "list",
+    };
+  }
+  return {
+    id: "balanced",
+    title: "OMP Cards",
+    detail: "Rich cards for web source grids, diffs, and tool output",
+    toolCallStyle: "cards",
+    webSearchStyle: "cards",
+  };
 }
 
 export const PREFS_PAGE_ORDER: PrefsPageId[] = [
@@ -525,6 +590,19 @@ export function buildPrefsSections(ctx: PrefsBuildContext): PrefsSectionDef[] {
   const showTodoHud = ctx.settings.showTodoHud !== false;
   const useToasts = ctx.settings.useToasts !== false;
   const previewLines = Math.max(3, Math.min(30, ctx.settings.toolPreviewLines || DEFAULT_TOOL_PREVIEW_LINES));
+  const toolCallStyle = ctx.settings.toolCallStyle ?? "cards";
+  const webSearchStyle = ctx.settings.webSearchStyle ?? "cards";
+  const toolUsageEntries = Object.entries(ctx.toolUsage ?? {})
+    .filter(([, count]) => count > 0)
+    .sort((a, b) => b[1] - a[1]);
+  const suggestedToolPreset = getToolPresetSuggestion(ctx.toolUsage);
+  const usageSummary =
+    toolUsageEntries.length > 0
+      ? toolUsageEntries
+          .slice(0, 4)
+          .map(([name, count]) => `${name} ×${count}`)
+          .join(" · ")
+      : "No tool calls yet";
 
   sections.push({
     id: "transcript",
@@ -546,6 +624,50 @@ export function buildPrefsSections(ctx: PrefsBuildContext): PrefsSectionDef[] {
             { value: "split", label: "Split" },
           ],
           style: "segmented",
+        },
+      },
+      {
+        id: "ui:toolCallStyle",
+        label: "Tool call display",
+        hint: "OMP Cards renders rich tool cards; Compact condenses rows; Minimal shows one-line status",
+        changed: toolCallStyle !== "cards",
+        defaultLabel: "OMP Cards",
+        control: {
+          k: "choice",
+          value: toolCallStyle,
+          options: [
+            { value: "cards", label: "OMP Cards", detail: "Rich cards & web source grid" },
+            { value: "compact", label: "Compact", detail: "Inline collapsed rows" },
+            { value: "minimal", label: "Minimal", detail: "Status lines only" },
+          ],
+          style: "segmented",
+        },
+      },
+      {
+        id: "ui:webSearchStyle",
+        label: "Web search results",
+        hint: "How search_web sources render: Cards is the 3-column OMP source grid, List stacks rows, Summary shows only the answer",
+        changed: webSearchStyle !== "cards",
+        defaultLabel: "Cards",
+        control: {
+          k: "choice",
+          value: webSearchStyle,
+          options: [
+            { value: "cards", label: "Cards", detail: "3-column source cards" },
+            { value: "list", label: "List", detail: "Stacked source rows" },
+            { value: "summary", label: "Summary", detail: "Answer text only" },
+          ],
+          style: "segmented",
+        },
+      },
+      {
+        id: "ui:applyToolPreset",
+        label: `Suggested preset: ${suggestedToolPreset.title}`,
+        hint: `Tools you used: ${usageSummary} — ${suggestedToolPreset.detail}`,
+        control: {
+          k: "action",
+          act: "apply-tool-preset",
+          label: `Apply ${suggestedToolPreset.title}`,
         },
       },
       {

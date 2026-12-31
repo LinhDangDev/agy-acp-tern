@@ -93,6 +93,10 @@ export interface UiSettings {
   autocompleteStyle?: "bar" | "list";
   hostChips?: Array<"place" | "git" | "pull">;
   defaultMode?: string;
+  /** How tool calls are rendered in the transcript: rich OMP cards, compact rows, or minimal lines. */
+  toolCallStyle?: "cards" | "compact" | "minimal";
+  /** How web search results are displayed: 3-column source cards, stacked list rows, or the answer summary only. */
+  webSearchStyle?: "cards" | "list" | "summary";
 }
 
 export interface ToastData {
@@ -578,6 +582,549 @@ function buildPlanToolNode(
   };
 }
 
+export interface WebSearchSource {
+  url: string;
+  title: string;
+  domain: string;
+  age?: string;
+  snippet?: string;
+}
+
+export interface WebSearchInfo {
+  query: string;
+  answer?: string;
+  provider?: string;
+  sources: WebSearchSource[];
+}
+
+function pickStringField(obj: Record<string, unknown>, keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = obj[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return undefined;
+}
+
+function pickAnyField(obj: Record<string, unknown>, keys: string[]): unknown {
+  for (const key of keys) {
+    const value = obj[key];
+    if (value !== undefined && value !== null && value !== "") return value;
+  }
+  return undefined;
+}
+
+function deriveDomain(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./i, "");
+  } catch {
+    return "";
+  }
+}
+
+function formatRelativeAge(diffMs: number): string | undefined {
+  if (!Number.isFinite(diffMs) || diffMs <= 0) return undefined;
+  const minutes = Math.floor(diffMs / 60_000);
+  if (minutes < 60) return minutes <= 1 ? "1m" : `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months}mo`;
+  return `${Math.floor(months / 12)}y`;
+}
+
+function formatWebAge(raw: unknown): string | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw === "string") {
+    const s = raw.trim();
+    if (!s) return undefined;
+    if (/^\d+\s*(mo|y|w|d|h|m)$/i.test(s)) return s.replace(/\s+/g, "");
+    if (/^\d{4}-\d{2}-\d{2}/.test(s) || /^[A-Z][a-z]{2}\s+\d{1,2},?\s+\d{4}/.test(s)) {
+      const ts = Date.parse(s);
+      if (!Number.isNaN(ts)) return formatRelativeAge(Date.now() - ts);
+    }
+    return s.length <= 16 ? s : undefined;
+  }
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+    if (raw >= 1e11) return formatRelativeAge(Date.now() - raw);
+    if (raw >= 1e8) return formatRelativeAge(Date.now() - raw * 1000);
+    return formatRelativeAge(raw * 1000);
+  }
+  return undefined;
+}
+
+function normalizeWebSource(raw: unknown): WebSearchSource | undefined {
+  if (typeof raw === "string") {
+    const url = raw.trim();
+    if (!/^https?:\/\//i.test(url)) return undefined;
+    const domain = deriveDomain(url);
+    return { url, title: domain || url, domain };
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const nested =
+    obj.source && typeof obj.source === "object" && !Array.isArray(obj.source)
+      ? (obj.source as Record<string, unknown>)
+      : undefined;
+  const url =
+    pickStringField(obj, [
+      "url",
+      "uri",
+      "link",
+      "href",
+      "sourceUrl",
+      "source_url",
+      "webUrl",
+      "web_url",
+      "redirectUrl",
+      "redirect_url",
+      "finalUrl",
+      "final_url",
+    ]) ?? (nested ? pickStringField(nested, ["url", "uri", "link"]) : undefined);
+  if (!url || !/^https?:\/\//i.test(url)) return undefined;
+  const domain =
+    pickStringField(obj, ["domain", "site", "host", "displayLink", "display_link", "publisher"]) ??
+    (nested ? pickStringField(nested, ["domain", "site", "host"]) : undefined) ??
+    deriveDomain(url);
+  const title =
+    pickStringField(obj, ["title", "name", "label", "heading", "pageTitle", "page_title"]) ??
+    (nested ? pickStringField(nested, ["title", "name"]) : undefined) ??
+    domain ??
+    url;
+  const ageRaw = pickAnyField(obj, [
+    "age",
+    "published",
+    "publishedAt",
+    "published_at",
+    "publishDate",
+    "publish_date",
+    "date",
+    "timestamp",
+    "updatedAt",
+    "updated_at",
+    "time",
+    "lastUpdated",
+  ]);
+  const age = formatWebAge(ageRaw);
+  const snippet = pickStringField(obj, ["snippet", "description", "summary", "excerpt", "content", "text"]);
+  return {
+    url,
+    title,
+    domain: domain || deriveDomain(url) || url,
+    ...(age ? { age } : {}),
+    ...(snippet ? { snippet } : {}),
+  };
+}
+
+function collectWebSources(value: unknown, out: WebSearchSource[], depth = 0): void {
+  if (depth > 5 || value === null || value === undefined) return;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const direct = normalizeWebSource(item);
+      if (direct) {
+        out.push(direct);
+      } else if (item && typeof item === "object") {
+        collectWebSources(item, out, depth + 1);
+      }
+    }
+    return;
+  }
+  if (typeof value !== "object") return;
+  const obj = value as Record<string, unknown>;
+  const direct = normalizeWebSource(obj);
+  if (direct) {
+    out.push(direct);
+    return;
+  }
+  const containerKeys = [
+    "sources",
+    "results",
+    "references",
+    "citations",
+    "items",
+    "searchResults",
+    "search_results",
+    "webResults",
+    "web_results",
+    "organic",
+    "groundingChunks",
+    "grounding_chunks",
+    "groundingMetadata",
+    "grounding_metadata",
+    "web",
+    "data",
+    "result",
+    "response",
+    "output",
+    "candidates",
+  ];
+  for (const key of containerKeys) {
+    if (obj[key] !== undefined && typeof obj[key] === "object") {
+      collectWebSources(obj[key], out, depth + 1);
+    }
+  }
+}
+
+interface ParsedSourceText {
+  answer: string;
+  sources: WebSearchSource[];
+}
+
+function parseSourcesFromText(rawText: string): ParsedSourceText {
+  const text = rawText.replace(/\r\n/g, "\n").trim();
+  if (!text) return { answer: "", sources: [] };
+  const sourceMarker = /\n\s*(?:Sources|References|Citations|Nguồn)\s*:\s*\n/i.exec(text);
+  const answer = (sourceMarker ? text.slice(0, sourceMarker.index) : text).trim();
+  const tail = sourceMarker ? text.slice(sourceMarker.index) : text;
+  const sources: WebSearchSource[] = [];
+  const linkRegex = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+  // Only treat lines after an explicit Sources heading (or bare link lines) as sources.
+  for (const rawLine of tail.split("\n")) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const matches = [...line.matchAll(linkRegex)];
+    for (const match of matches) {
+      const label = (match[1] ?? "").trim();
+      const url = (match[2] ?? "").trim();
+      if (!url || !/^https?:\/\//i.test(url)) continue;
+      const domainLike = label && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(label.replace(/^www\./i, ""));
+      const domain = domainLike ? label.replace(/^www\./i, "") : deriveDomain(url);
+      const title = domainLike ? domain : label || domain || url;
+      sources.push({ url, title, domain: domain || deriveDomain(url) || url });
+    }
+  }
+  return { answer, sources };
+}
+
+function dedupeWebSources(sources: WebSearchSource[]): WebSearchSource[] {
+  const seen = new Set<string>();
+  const out: WebSearchSource[] = [];
+  for (const src of sources) {
+    let key = src.url;
+    try {
+      const u = new URL(src.url);
+      key = `${u.hostname}${u.pathname}`.toLowerCase();
+    } catch {}
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(src);
+  }
+  return out;
+}
+
+/**
+ * Recognizes Antigravity web-search tool calls (`search_web` / `web_search`) and
+ * extracts query, summary and source cards from rawInput/rawOutput/content.
+ */
+export function extractWebSearchInfo(tool: ToolBlock): WebSearchInfo | null {
+  const rawName = (tool.name ?? "").toLowerCase();
+  const titleLow = (tool.title ?? "").toLowerCase();
+  const input =
+    tool.rawInput && typeof tool.rawInput === "object" && !Array.isArray(tool.rawInput)
+      ? (tool.rawInput as Record<string, unknown>)
+      : {};
+  const hasDomainQuery = typeof input.domain === "string" && typeof input.query === "string";
+  const looksWebSearch =
+    rawName.includes("search_web") ||
+    rawName.includes("web_search") ||
+    rawName.includes("websearch") ||
+    titleLow.includes("web search") ||
+    titleLow.includes("search web") ||
+    (tool.kind === "search" && hasDomainQuery && rawName !== "grep_search");
+  if (!looksWebSearch) return null;
+
+  const query =
+    pickStringField(input, ["query", "Query", "q", "search_query", "SearchQuery", "searchQuery"]) ??
+    (tool.title && !/^web ?search$/i.test(tool.title.trim()) ? tool.title.trim() : "") ??
+    "";
+
+  const sources: WebSearchSource[] = [];
+  let provider: string | undefined;
+  let structuredAnswer: string | undefined;
+
+  // Structured rawOutput (object or JSON string)
+  const inspectStructured = (value: unknown): void => {
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if ((trimmed.startsWith("{") || trimmed.startsWith("[")) && /"(sources|results|references|answer|items)"/i.test(trimmed)) {
+        try {
+          inspectStructured(JSON.parse(trimmed));
+          return;
+        } catch {}
+      }
+      return;
+    }
+    if (!value || typeof value !== "object") return;
+    const obj = value as Record<string, unknown>;
+    provider =
+      provider ??
+      pickStringField(obj, ["provider", "engine", "searchProvider", "search_provider", "sourceEngine"]);
+    structuredAnswer =
+      structuredAnswer ??
+      pickStringField(obj, ["answer", "summary", "text", "content", "markdown", "resultText"]);
+    collectWebSources(value, sources);
+  };
+  inspectStructured(tool.rawOutput);
+
+  // Content blocks: text summaries + resource_link citations
+  const textBlocks: string[] = [];
+  for (const part of tool.content) {
+    if (part.type === "content") {
+      const block = part.content;
+      if (block.type === "text" && block.text) {
+        textBlocks.push(block.text);
+        const blockWithJson = block.text.trim();
+        if (
+          (blockWithJson.startsWith("{") || blockWithJson.startsWith("[")) &&
+          /"(sources|results|references|answer|items)"/i.test(blockWithJson)
+        ) {
+          try {
+            inspectStructured(JSON.parse(blockWithJson));
+          } catch {}
+        }
+      } else if (block.type === "resource_link" && block.uri) {
+        const src = normalizeWebSource({
+          url: block.uri,
+          title: block.name,
+          domain: block.uri,
+        });
+        if (src) sources.push(src);
+      } else if (block.type === "resource" && block.resource?.uri) {
+        const src = normalizeWebSource({
+          url: block.resource.uri,
+          title: block.name,
+        });
+        if (src) sources.push(src);
+      }
+    } else if (part.type === "terminal") {
+      // ignore
+    }
+  }
+
+  const textContent = textBlocks.join("\n\n").trim();
+  let answer = structuredAnswer ?? "";
+  if (textContent) {
+    const parsed = parseSourcesFromText(textContent);
+    if (parsed.sources.length > 0) {
+      for (const src of parsed.sources) sources.push(src);
+    }
+    if (!answer && parsed.answer) answer = parsed.answer;
+    if (!answer) answer = textContent;
+  }
+
+  // Also parse rawOutput string for markdown Sources list
+  if (typeof tool.rawOutput === "string" && sources.length === 0) {
+    const parsed = parseSourcesFromText(tool.rawOutput);
+    for (const src of parsed.sources) sources.push(src);
+    if (!answer && parsed.answer) answer = parsed.answer;
+  }
+
+  return {
+    query,
+    ...(answer ? { answer } : {}),
+    ...(provider ? { provider } : {}),
+    sources: dedupeWebSources(sources),
+  };
+}
+
+const WEB_SOURCE_TONES = ["accent", "info", "success", "warning", "error", "pending"];
+
+function webSourceTone(domain: string): string {
+  let hash = 0;
+  for (let i = 0; i < domain.length; i++) {
+    hash = (hash * 31 + domain.charCodeAt(i)) >>> 0;
+  }
+  return WEB_SOURCE_TONES[hash % WEB_SOURCE_TONES.length]!;
+}
+
+function buildWebSourceNode(
+  baseId: string,
+  idx: number,
+  src: WebSearchSource,
+  layout: "card" | "list",
+): TspNode {
+  const tone = webSourceTone(src.domain || src.title);
+  const initial = (src.domain || src.title || "?").replace(/^www\./i, "").charAt(0).toUpperCase() || "?";
+  const metaSpans = [
+    { t: src.domain, s: "muted" },
+    ...(src.age ? [{ t: ` · ${src.age}`, s: "muted" }] : []),
+  ];
+  if (layout === "list") {
+    return {
+      id: `${baseId}.sources.${idx}`,
+      k: "row",
+      p: {
+        key: `src-${idx}`,
+        role: "omp.tool.source.list",
+        href: src.url,
+        align: "center",
+        gap: "sm",
+        title: `${src.title}\n${src.url}`,
+      },
+      c: [
+        {
+          id: `${baseId}.sources.${idx}.badge`,
+          k: "badge",
+          p: { key: "badge", text: initial, tone, role: "omp.tool.source.badge" },
+        },
+        {
+          id: `${baseId}.sources.${idx}.title`,
+          k: "text",
+          p: {
+            key: "title",
+            grow: 1,
+            lines: 1,
+            truncate: "end",
+            wrap: "none",
+            spans: [{ t: src.title, s: "link", href: src.url }],
+          },
+        },
+        {
+          id: `${baseId}.sources.${idx}.meta`,
+          k: "text",
+          p: { key: "meta", wrap: "none", spans: metaSpans },
+        },
+      ],
+    };
+  }
+  // Tern's built-in OMP sheet turns [data-role="omp.tool.sources"] into a 3-column
+  // grid and styles each direct row[role="omp.tool.source"] as a source card.
+  return {
+    id: `${baseId}.sources.${idx}`,
+    k: "row",
+    p: {
+      key: `src-${idx}`,
+      role: "omp.tool.source",
+      href: src.url,
+      gap: "sm",
+      align: "baseline",
+      title: `${src.title}\n${src.url}`,
+    },
+    c: [
+      {
+        id: `${baseId}.sources.${idx}.badge`,
+        k: "badge",
+        p: { key: "badge", text: initial, title: src.domain || src.url },
+      },
+      {
+        id: `${baseId}.sources.${idx}.title`,
+        k: "text",
+        p: {
+          key: "title",
+          lines: 2,
+          truncate: "end",
+          spans: [{ t: src.title, s: "link", href: src.url }],
+        },
+      },
+      {
+        id: `${baseId}.sources.${idx}.meta`,
+        k: "text",
+        p: { key: "meta", lines: 1, spans: metaSpans },
+      },
+    ],
+  };
+}
+
+function buildWebSearchToolNode(
+  baseId: string,
+  tool: ToolBlock,
+  web: WebSearchInfo,
+  tspStatus: string,
+  previewLines: number,
+  age: number | undefined,
+  took: number | undefined,
+  ctx: TranscriptContext,
+): TspNode {
+  const toolStyle = ctx.settings.toolCallStyle ?? "cards";
+  const webStyle = ctx.settings.webSearchStyle ?? "cards";
+  const sourceLabel =
+    web.sources.length > 0
+      ? web.sources.length === 1
+        ? "1 source"
+        : `${web.sources.length} sources`
+      : undefined;
+  const meta =
+    sourceLabel && web.sources.length > 1 ? [`Parallel · ${sourceLabel}`] : sourceLabel ? [sourceLabel] : [];
+
+  const approvalProps = tool.pendingApproval ? buildInlineApprovalProps(tool.pendingApproval) : {};
+  const headerProps = {
+    name: "web_search",
+    key: `tool:${tool.toolCallId}`,
+    role: "omp.tool.web_search",
+    title: "Web search",
+    status: tspStatus,
+    targetKind: "query" as const,
+    ...(web.query ? { target: web.query } : {}),
+    access: "read" as const,
+    ...(meta.length > 0 ? { meta } : {}),
+    ...(web.provider ? { provider: web.provider } : {}),
+    ...(age !== undefined ? { age } : {}),
+    ...(took !== undefined ? { took } : {}),
+    at: tool.startedAt,
+    ...(tool.approved ? { approved: tool.approved } : {}),
+    ...approvalProps,
+  };
+
+  if (toolStyle === "minimal") {
+    return {
+      id: baseId,
+      k: "tool",
+      p: {
+        ...headerProps,
+        frame: "inline",
+        collapsible: false,
+      },
+    };
+  }
+
+  const bodyChildren: TspNode[] = [];
+  if (webStyle === "summary" || web.sources.length === 0) {
+    if (web.answer) {
+      bodyChildren.push({
+        id: `${baseId}.answer`,
+        k: "md",
+        p: { key: "answer", text: web.answer, role: "omp.tool.webSearch.answer" },
+      });
+    } else {
+      bodyChildren.push({
+        id: `${baseId}.empty`,
+        k: "text",
+        p: { key: "empty", spans: [{ t: "No sources returned", s: "muted" }] },
+      });
+    }
+  } else if (webStyle === "list") {
+    bodyChildren.push({
+      id: `${baseId}.sources`,
+      k: "col",
+      p: { key: "sources", role: "omp.tool.sources.list", gap: "xs" },
+      c: web.sources.map((src, idx) => buildWebSourceNode(baseId, idx, src, "list")),
+    });
+  } else {
+    bodyChildren.push({
+      id: `${baseId}.sources`,
+      k: "col",
+      p: { key: "sources", role: "omp.tool.sources" },
+      c: web.sources.map((src, idx) => buildWebSourceNode(baseId, idx, src, "card")),
+    });
+  }
+
+  const compact = toolStyle === "compact";
+  return {
+    id: baseId,
+    k: "tool",
+    p: {
+      ...headerProps,
+      frame: compact ? "inline" : "card",
+      collapsible: bodyChildren.length > 0,
+      collapsed: compact || (webStyle === "summary" && !ctx.toolsExpandedAll),
+      preview: "none",
+      ...(bodyChildren.length > 0 ? { tools: [{ id: "copy", label: "Copy" }] } : {}),
+    },
+    ...(bodyChildren.length > 0 ? { c: bodyChildren } : {}),
+  };
+}
+
 export function buildToolNode(tool: ToolBlock, ctx: TranscriptContext): TspNode {
   const baseId = `main.tool:${tool.toolCallId}`;
   const mapped = mapToolPresentation(tool, ctx.cwd);
@@ -589,6 +1136,11 @@ export function buildToolNode(tool: ToolBlock, ctx: TranscriptContext): TspNode 
     tspStatus === "running" || tspStatus === "pending"
       ? Math.max(0, ctx.now - tool.startedAt)
       : undefined;
+
+  const webInfo = extractWebSearchInfo(tool);
+  if (webInfo) {
+    return buildWebSearchToolNode(baseId, tool, webInfo, tspStatus, previewLines, age, took, ctx);
+  }
 
   if (mapped.ompName === "bash") {
     return buildBashToolNode(baseId, tool, mapped, tspStatus, exitCode, previewLines, age, took, ctx);
@@ -679,9 +1231,42 @@ export function buildToolNode(tool: ToolBlock, ctx: TranscriptContext): TspNode 
   const diffStat = formatDiffStat(totalAdded, totalRemoved);
   if (diffStat) meta.push(diffStat);
 
-  const isCard = hasDiff || mapped.ompName === "edit" || mapped.ompName === "write" || Boolean(tool.pendingApproval);
-  const collapsed = !ctx.toolsExpandedAll;
+  const toolStyle = ctx.settings.toolCallStyle ?? "cards";
   const approvalProps = tool.pendingApproval ? buildInlineApprovalProps(tool.pendingApproval) : {};
+
+  if (toolStyle === "minimal") {
+    return {
+      id: baseId,
+      k: "tool",
+      p: {
+        name: mapped.ompName,
+        key: `tool:${tool.toolCallId}`,
+        role: `omp.tool.${mapped.ompName}`,
+        title: mapped.verb,
+        status: tspStatus,
+        frame: "inline",
+        collapsible: false,
+        ...(mapped.target ? { target: mapped.target, targetKind: mapped.targetKind } : {}),
+        ...(mapped.href ? { href: mapped.href } : {}),
+        ...(mapped.access ? { access: mapped.access } : {}),
+        ...(meta.length > 0 ? { meta } : {}),
+        ...(exitCode !== undefined && exitCode !== 0 ? { exit: exitCode } : {}),
+        ...(age !== undefined ? { age } : {}),
+        ...(took !== undefined ? { took } : {}),
+        at: tool.startedAt,
+        ...approvalProps,
+      },
+    };
+  }
+
+  const compact = toolStyle === "compact";
+  const isCard =
+    !compact &&
+    (hasDiff ||
+      mapped.ompName === "edit" ||
+      mapped.ompName === "write" ||
+      Boolean(tool.pendingApproval));
+  const collapsed = compact ? true : !ctx.toolsExpandedAll;
 
   return {
     id: baseId,
@@ -819,7 +1404,32 @@ function buildBashToolNode(
   });
 
   const approvalProps = tool.pendingApproval ? buildInlineApprovalProps(tool.pendingApproval) : {};
+  const toolStyle = ctx.settings.toolCallStyle ?? "cards";
 
+  if (toolStyle === "minimal") {
+    return {
+      id: baseId,
+      k: "tool",
+      p: {
+        name: "bash",
+        key: `tool:${tool.toolCallId}`,
+        role: "omp.tool.bash",
+        title: "Bash",
+        status: tspStatus,
+        frame: "inline",
+        collapsible: false,
+        command: commandText,
+        access: "execute",
+        ...(exitCode !== undefined && exitCode !== 0 ? { exit: exitCode } : {}),
+        ...(age !== undefined ? { age } : {}),
+        ...(took !== undefined ? { took } : {}),
+        at: tool.startedAt,
+        ...approvalProps,
+      },
+    };
+  }
+
+  const compact = toolStyle === "compact";
   return {
     id: baseId,
     k: "tool",
@@ -829,12 +1439,12 @@ function buildBashToolNode(
       role: "omp.tool.bash",
       title: "Bash",
       status: tspStatus,
-      frame: "card",
+      frame: compact ? "inline" : "card",
       collapsible: true,
       command: commandText,
       access: "execute",
-      collapsed: !ctx.toolsExpandedAll,
-      preview: "children",
+      collapsed: compact ? true : !ctx.toolsExpandedAll,
+      preview: compact ? "none" : "children",
       tools: [{ id: "copy", label: "Copy" }],
       ...(exitCode !== undefined && exitCode !== 0 ? { exit: exitCode } : {}),
       ...(tool.intent ? { intent: tool.intent } : {}),
@@ -1165,6 +1775,23 @@ function mapToolPresentation(
     verb = "Read";
     access = "read";
     targetKind = "path";
+  } else if (
+    rawName.includes("search_web") ||
+    rawName.includes("web_search") ||
+    rawName.includes("websearch") ||
+    ((tool.title ?? "").toLowerCase().includes("web search") && tool.kind !== "other") ||
+    (tool.kind === "search" &&
+      typeof input.domain === "string" &&
+      typeof input.query === "string" &&
+      !rawName.includes("grep"))
+  ) {
+    ompName = "web_search";
+    verb = "Web search";
+    access = "read";
+    targetKind = "query";
+    target =
+      strField(input, ["query", "Query", "q", "search_query", "SearchQuery", "searchQuery"]) ??
+      (tool.title && !/^web ?search$/i.test(tool.title.trim()) ? tool.title.trim() : undefined);
   } else if (tool.kind === "search" || rawName.includes("grep") || rawName.includes("search")) {
     ompName = rawName.includes("glob") || rawName.includes("find") ? "glob" : "grep";
     verb = "Search";
