@@ -1,0 +1,774 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>agy-omp - OMP-style terminal UI and ACP proxy for Antigravity</title>
+  <meta name="description" content="agy-omp brings an OMP-style Tern Surface Protocol UI and a transparent ACP stdio proxy to Google Antigravity (agy acp): skill chips, Agent Hub, Session Explorer, Git UI, slash commands, and local-only workflow tools.">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#08090d">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="agy-omp - OMP-style terminal UI for Antigravity">
+  <meta property="og:description" content="A Tern Surface Protocol frontend and transparent ACP stdio proxy for Google Antigravity (agy acp). Skills, agents, sessions, git, and usage, all local.">
+  <meta property="og:url" content="https://linhdangdev.github.io/agy-acp-tern/">
+  <meta property="og:image" content="https://linhdangdev.github.io/agy-acp-tern/assets/screenshots/welcome.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/icon.png" type="image/png">
+  <link rel="preload" as="font" type="font/woff2" href="assets/fonts/GeistVariable.woff2" crossorigin>
+  <link rel="preload" as="font" type="font/ttf" href="assets/fonts/GeistItalicVariable.ttf" crossorigin>
+  <link rel="preload" as="font" type="font/woff2" href="assets/fonts/IoskeleyMonoTerm-Regular.woff2" crossorigin>
+  <link rel="preload" as="image" href="assets/screenshots/welcome.png" fetchpriority="high">
+  <link rel="stylesheet" href="styles.css">
+  <script>
+    (function () {
+      var theme = "dark";
+      try {
+        var stored = localStorage.getItem("agy-omp-theme");
+        if (stored === "light" || stored === "dark") theme = stored;
+      } catch (e) {}
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.classList.add("js");
+    })();
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <svg class="sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-brand-github" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M9 19c-4.3 1.4 -4.3 -2.5 -6 -3m12 5v-3.5c0 -1 .1 -1.4 -.5 -2c2.8 -.3 5.5 -1.4 5.5 -6a4.6 4.6 0 0 0 -1.3 -3.2a4.2 4.2 0 0 0 -.1 -3.2s-1.1 -.3 -3.5 1.3a12.3 12.3 0 0 0 -6.2 0c-2.4 -1.6 -3.5 -1.3 -3.5 -1.3a4.2 4.2 0 0 0 -.1 3.2a4.6 4.6 0 0 0 -1.3 3.2c0 4.6 2.7 5.7 5.5 6c-.6 .6 -.6 1.2 -.5 2v3.5"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454l0 .008"/></symbol>
+    <symbol id="i-menu-2" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 6l16 0"/><path d="M4 12l16 0"/><path d="M4 18l16 0"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"/><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 12l5 5l10 -10"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 12l14 0"/><path d="M13 18l6 -6"/><path d="M13 6l6 6"/></symbol>
+    <symbol id="i-terminal-2" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M8 9l3 3l-3 3"/><path d="M13 15l3 0"/><path d="M3 6a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2l0 -12"/></symbol>
+    <symbol id="i-shield-check" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M11.46 20.846a12 12 0 0 1 -7.96 -14.846a12 12 0 0 0 8.5 -3a12 12 0 0 0 8.5 3a12 12 0 0 1 -.09 7.06"/><path d="M15 19l2 2l4 -4"/></symbol>
+    <symbol id="i-git-branch" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M5 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M15 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M7 8l0 8"/><path d="M9 18h6a2 2 0 0 0 2 -2v-5"/><path d="M14 14l3 -3l3 3"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6"/></symbol>
+    <symbol id="i-users-group" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M10 13a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M8 20a2 2 0 0 1 2 -2h4a2 2 0 0 1 2 2a1 1 0 0 1 -1 1h-6a1 1 0 0 1 -1 -1"/><path d="M15 5a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M17 10h2a2 2 0 0 1 2 2a1 1 0 0 1 -1 1h-2"/><path d="M5 5a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M6 13h-2a1 1 0 0 1 -1 -1a2 2 0 0 1 2 -2h2"/></symbol>
+    <symbol id="i-folder-search" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M11 19h-6a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2h4l3 3h7a2 2 0 0 1 2 2v2.5"/><path d="M15 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"/><path d="M20.2 20.2l1.8 1.8"/></symbol>
+    <symbol id="i-package" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 3l8 4.5l0 9l-8 4.5l-8 -4.5l0 -9l8 -4.5"/><path d="M12 12l8 -4.5"/><path d="M12 12l0 9"/><path d="M12 12l-8 -4.5"/><path d="M16 5.25l-8 4.5"/></symbol>
+    <symbol id="i-device-desktop" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 5a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-16a1 1 0 0 1 -1 -1v-10"/><path d="M7 20h10"/><path d="M9 16v4"/><path d="M15 16v4"/></symbol>
+    <symbol id="i-world-search" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M21 12a9 9 0 1 0 -9 9"/><path d="M3.6 9h16.8"/><path d="M3.6 15h7.9"/><path d="M11.5 3a17 17 0 0 0 0 18"/><path d="M12.5 3a16.984 16.984 0 0 1 2.574 8.62"/><path d="M15 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"/><path d="M20.2 20.2l1.8 1.8"/></symbol>
+    <symbol id="i-help-circle" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 16v.01"/><path d="M12 13a2 2 0 0 0 .914 -3.782a1.98 1.98 0 0 0 -2.414 .483"/></symbol>
+    <symbol id="i-layout-grid" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4"/><path d="M14 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4"/><path d="M4 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4"/><path d="M14 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4"/></symbol>
+    <symbol id="i-license" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M15 21h-9a3 3 0 0 1 -3 -3v-1h10v2a2 2 0 0 0 4 0v-14a2 2 0 1 1 2 2h-2m2 -4h-11a3 3 0 0 0 -3 3v11"/><path d="M9 7l4 0"/><path d="M9 11l4 0"/></symbol>
+    <symbol id="i-external-link" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 6h-6a2 2 0 0 0 -2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-6"/><path d="M11 13l9 -9"/><path d="M15 4h5v5"/></symbol>
+  </svg>
+
+  <header class="site-header">
+    <div class="wrap">
+      <div class="header-inner">
+        <a class="brand" href="#top" aria-label="agy-omp home">
+          <img src="assets/icon.svg" width="24" height="24" alt="">
+          <span class="brand-name">agy-omp</span>
+        </a>
+        <span class="topbar-slash" aria-hidden="true">/</span>
+        <span class="topbar-tag">Tern · Antigravity</span>
+        <nav class="nav" aria-label="Primary">
+          <a href="#ways">Overview</a>
+          <a href="#features">Features</a>
+          <a href="#explore">Workspace</a>
+          <a href="#screenshots">Screenshots</a>
+          <a href="#commands">Commands</a>
+          <a href="#install">Install</a>
+        </nav>
+        <div class="header-actions">
+          <a class="btn btn-small btn-quiet" href="https://github.com/LinhDangDev/agy-acp-tern" rel="noopener" aria-label="agy-omp on GitHub">
+            <svg class="icon" aria-hidden="true"><use href="#i-brand-github"/></svg>
+            <span>GitHub</span>
+          </a>
+          <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch theme" title="Switch theme">
+            <svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg>
+          </button>
+          <button class="icon-btn menu-btn" id="menu-toggle" type="button" popovertarget="mobile-nav" aria-controls="mobile-nav" aria-label="Open navigation menu">
+            <svg class="icon" aria-hidden="true"><use href="#i-menu-2"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div id="mobile-nav" popover class="mobile-nav" aria-label="Site navigation">
+    <div class="mobile-head">
+      <span>Menu</span>
+      <button class="icon-btn" type="button" popovertarget="mobile-nav" popovertargetaction="hide" aria-label="Close navigation menu">
+        <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+      </button>
+    </div>
+    <a href="#ways">Overview</a>
+    <a href="#features">Features</a>
+    <a href="#explore">Workspace</a>
+    <a href="#screenshots">Screenshots</a>
+    <a href="#commands">Commands</a>
+    <a href="#install">Install</a>
+    <div class="mobile-divider" role="separator"></div>
+    <a href="https://github.com/LinhDangDev/agy-acp-tern" rel="noopener">GitHub repository</a>
+    <a href="https://github.com/LinhDangDev/agy-acp-tern/blob/main/docs/SLASH_COMMANDS.md" rel="noopener">Slash command docs</a>
+  </div>
+
+  <main id="main" tabindex="-1">
+
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="wrap">
+        <div class="hero-grid">
+          <div class="hero-copy">
+            <p class="kicker"><span class="kicker-num">00</span> Tern Surface Protocol · ACP proxy</p>
+            <h1 id="hero-title">The <em>OMP-style</em> terminal UI for Antigravity.</h1>
+            <p class="lead">A Tern Surface Protocol frontend and transparent ACP proxy for <code>agy acp</code>: skills, agents, sessions, git, and usage, all local.</p>
+            <div class="hero-install">
+              <div class="install-platform" role="group" aria-label="Install script for your platform">
+                <button class="platform-btn is-on" type="button" data-hero-os="linux" aria-pressed="true">
+                  <span class="platform-shell">sh</span>
+                  <span class="platform-name">Linux</span>
+                </button>
+                <button class="platform-btn" type="button" data-hero-os="windows" aria-pressed="false">
+                  <span class="platform-shell">ps1</span>
+                  <span class="platform-name">Windows</span>
+                </button>
+              </div>
+              <div class="install-line">
+                <span class="install-prompt" id="hero-install-prompt" aria-hidden="true">$</span>
+                <code id="hero-install-cmd">curl -fsSL https://raw.githubusercontent.com/LinhDangDev/agy-acp-tern/main/install.sh | sh</code>
+                <button class="copy" type="button" data-copy="hero-install-cmd" aria-label="Copy install command">
+                  <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+                  <span class="copy-label">Copy</span>
+                </button>
+              </div>
+            </div>
+            <div class="hero-cta">
+              <a class="btn btn-primary" href="#install">
+                Install agy-omp
+                <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg>
+              </a>
+              <a class="btn btn-ghost" href="https://github.com/LinhDangDev/agy-acp-tern" rel="noopener">
+                <svg class="icon" aria-hidden="true"><use href="#i-brand-github"/></svg>
+                View on GitHub
+              </a>
+            </div>
+          </div>
+          <div class="hero-visual">
+            <div class="frame">
+              <div class="frame-bar">
+                <svg class="icon" aria-hidden="true"><use href="#i-terminal-2"/></svg>
+                <span>agy-omp</span>
+                <span class="frame-meta">Tern surface</span>
+              </div>
+              <img src="assets/screenshots/welcome.png" width="2560" height="1600" alt="agy-omp welcome screen inside Tern: Antigravity composer with the Gemini 4 model selector, Default mode, and the current folder" fetchpriority="high" decoding="async">
+            </div>
+          </div>
+        </div>
+        <ul class="facts">
+          <li><span class="fact-k">Surface</span><span class="fact-v">Standalone CLI + Tern plugin</span></li>
+          <li><span class="fact-k">Builds</span><span class="fact-v">Windows x64 · Linux x64 + arm64</span></li>
+          <li><span class="fact-k">License</span><span class="fact-v">MIT</span></li>
+          <li><span class="fact-k">Scope</span><span class="fact-v">Local-only additions</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" id="ways" aria-labelledby="ways-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker"><span class="kicker-num">01</span> Overview</p>
+          <h2 class="section-title" id="ways-title">Two ways to run it</h2>
+          <p>Use the transparent proxy inside Tern's built-in ACP chat, or launch the standalone TSP frontend. One binary serves both commands.</p>
+        </div>
+        <div class="ways-grid">
+          <div class="ways-steps reveal">
+            <article class="way">
+              <span class="way-num" aria-hidden="true">01</span>
+              <div>
+                <h3>Transparent ACP proxy <code class="cmd-tag">agy-acp-omp</code></h3>
+                <p>Register it as a custom agent in Tern and keep Tern's chat, while adding Orchestrator presets, model and mode sync, virtual YOLO, clean slash autocomplete, and zero-token local commands.</p>
+                <ul class="ticks">
+                  <li><code>/orch</code>, <code>/skills</code>, <code>/usage</code> and <code>/yolo</code> run locally in the proxy</li>
+                  <li>Model and mode stay in sync with agy settings.json</li>
+                  <li>YOLO full permission is locked per session and never saved</li>
+                </ul>
+              </div>
+            </article>
+            <article class="way">
+              <span class="way-num" aria-hidden="true">02</span>
+              <div>
+                <h3>Standalone TSP UI <code class="cmd-tag">agy-omp</code></h3>
+                <p>Run <code>agy-omp</code> in any Tern terminal for the full OMP-style frontend: composer pickers, permission diffs, foldable thinking and work sections, and the whole slash palette.</p>
+                <ul class="ticks">
+                  <li>Single binary for Windows and Linux, no runtime required</li>
+                  <li>Continue or restore interrupted sessions from a Tern plugin</li>
+                  <li>OSC 52 copy, native IME editing, and SVG logo upload</li>
+                </ul>
+              </div>
+            </article>
+          </div>
+          <div class="ways-side reveal">
+            <div class="code-card">
+              <div class="code-bar">
+                <span>settings.json</span>
+                <span class="muted">Tern custom agent</span>
+              </div>
+              <pre><code id="code-agent">{
+  "agents": {
+    "custom": [
+      {
+        "id": "agy-omp",
+        "name": "Antigravity (OMP)",
+        "command": "agy-acp-omp",
+        "args": []
+      }
+    ]
+  }
+}</code></pre>
+              <div class="code-foot">
+                <span>Settings › Agents › Custom agents</span>
+                <button class="copy" type="button" data-copy="code-agent" aria-label="Copy custom agent configuration">
+                  <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+                  <span class="copy-label">Copy</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="plugin-line reveal">
+          <span class="plugin-label"><svg class="icon" aria-hidden="true"><use href="#i-package"/></svg>Tern launcher plugin</span>
+          <code id="code-plugin">tern plugin install github.com/LinhDangDev/agy-acp-tern/plugin</code>
+          <button class="copy" type="button" data-copy="code-plugin" aria-label="Copy Tern plugin install command">
+            <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+            <span class="copy-label">Copy</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker"><span class="kicker-num">02</span> Release</p>
+          <h2 class="section-title" id="features-title">New in 1.1.1</h2>
+          <p>OMP-style detail for the composer and the ask_question panel, plus controls for how tool calls and search results render.</p>
+        </div>
+        <div class="bento">
+          <article class="bento-cell bento-wide reveal">
+            <div class="cell-head">
+              <span class="cell-icon"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"/></svg></span>
+              <h3>Skill chips in the composer</h3>
+            </div>
+            <p>Complete <code>/skill</code> tokens become chips in the prompt. On send they expand to the full skill prompt, and slash commands keep their <code>--flag</code> hints.</p>
+            <div class="mock-composer" aria-hidden="true">
+              <div class="mock-chips">
+                <span class="chip"><svg class="icon"><use href="#i-sparkles"/></svg>/ck:cook</span>
+                <span class="chip"><svg class="icon"><use href="#i-sparkles"/></svg>/ck:plan --hard</span>
+                <span class="mock-text">fix the failing git tests</span>
+              </div>
+              <div class="mock-composer-foot">
+                <span>Gemini 4</span>
+                <span>Default</span>
+                <span>~/repo</span>
+              </div>
+            </div>
+          </article>
+          <article class="bento-cell bento-narrow reveal">
+            <div class="cell-head">
+              <span class="cell-icon"><svg class="icon" aria-hidden="true"><use href="#i-help-circle"/></svg></span>
+              <h3>ask_question panel</h3>
+            </div>
+            <p>Structured questions open in a wide modal with per-question tabs. Minimize keeps your answers and the chat visible; Resume reopens the exact question.</p>
+            <div class="mock-question" aria-hidden="true">
+              <div class="mock-q-tabs">
+                <span class="is-on">Q1</span>
+                <span>Q2 <i>✓</i></span>
+                <span>Q3</span>
+                <span class="mock-q-min">Minimize</span>
+              </div>
+              <div class="mock-q-body">
+                <div class="mock-q-line"></div>
+                <div class="mock-opt is-selected">Accept edits</div>
+                <div class="mock-opt">Ask every time</div>
+                <div class="mock-opt">Plan only</div>
+              </div>
+              <div class="mock-q-foot">
+                <span>Esc cancels</span>
+                <span class="mock-btn">Submit</span>
+              </div>
+            </div>
+          </article>
+          <article class="bento-cell reveal">
+            <div class="cell-head">
+              <span class="cell-icon"><svg class="icon" aria-hidden="true"><use href="#i-world-search"/></svg></span>
+              <h3>Web search source cards</h3>
+            </div>
+            <p><code>search_web</code> results render as a 3-column grid of linked cards with a letter badge, domain, age, and a 2-line title. Citations stay below the answer.</p>
+            <div class="mock-sources" aria-hidden="true">
+              <div class="mock-source">
+                <span class="src-badge">A</span>
+                <div class="src-lines"><span></span><span></span><span></span></div>
+              </div>
+              <div class="mock-source">
+                <span class="src-badge">B</span>
+                <div class="src-lines"><span></span><span></span><span></span></div>
+              </div>
+              <div class="mock-source">
+                <span class="src-badge">C</span>
+                <div class="src-lines"><span></span><span></span><span></span></div>
+              </div>
+            </div>
+          </article>
+          <article class="bento-cell reveal">
+            <div class="cell-head">
+              <span class="cell-icon"><svg class="icon" aria-hidden="true"><use href="#i-layout-grid"/></svg></span>
+              <h3>Display &amp; Chat controls</h3>
+            </div>
+            <p>Preferences › Display › Transcript &amp; Tools adds tool call density, web search result style, and a suggested preset based on the tools used in the session.</p>
+            <ul class="kv-list" aria-hidden="true">
+              <li>
+                <span>Tool call display</span>
+                <span class="seg"><b class="is-on">OMP Cards</b><b>Compact</b><b>Minimal</b></span>
+              </li>
+              <li>
+                <span>Web search results</span>
+                <span class="seg"><b class="is-on">Cards</b><b>List</b><b>Summary</b></span>
+              </li>
+              <li>
+                <span>Suggested preset</span>
+                <span class="seg"><b>Web research</b><b>Coding</b><b>OMP Cards</b></span>
+              </li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="explore" aria-labelledby="explore-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker"><span class="kicker-num">03</span> Workspace</p>
+          <h2 class="section-title" id="explore-title">Three views, one local workspace</h2>
+          <p>Agent Hub, Session Explorer, and Git UI read Antigravity's existing local store or run local git commands. No writes, no tokens, no network.</p>
+        </div>
+        <div class="tabs explore-tabs reveal" data-tabs>
+          <div class="tablist" role="tablist" aria-label="Workspace views">
+            <button class="tab" type="button" role="tab" id="tab-agents" aria-selected="true" tabindex="0">Agent Hub</button>
+            <button class="tab" type="button" role="tab" id="tab-sessions" aria-selected="false" tabindex="-1">Session Explorer</button>
+            <button class="tab" type="button" role="tab" id="tab-git" aria-selected="false" tabindex="-1">Git UI</button>
+          </div>
+          <div class="tabpanel" id="panel-agents" role="tabpanel" aria-labelledby="tab-agents" tabindex="0">
+            <div class="explore-panel">
+              <div class="explore-copy">
+                <h3>Agent Hub</h3>
+                <p>Master and every subagent in a tree picker, with a unified Activity log of tool events. Open it with <code>/agents</code>, <code>Alt+A</code>, or <code>Ctrl+A</code> on an empty prompt.</p>
+                <ul class="ticks">
+                  <li>Agents and Activity tabs with status and kind filters</li>
+                  <li>Copy agent transcripts, master summaries, and activity events</li>
+                  <li>Pinned Subagents HUD above the composer while workers run</li>
+                  <li>Read-only access to the local conversation store and brain transcripts</li>
+                </ul>
+              </div>
+              <figure class="panel-shot">
+                <button class="shot" type="button" data-full="assets/screenshots/features/agents-tab.png" data-caption="Agent Hub: master and subagent roster with status, tools, and transcripts">
+                  <img src="assets/screenshots/features/agents-tab.png" width="2880" height="1800" loading="lazy" decoding="async" alt="Agent Hub showing the master row and subagent rows with status, task text, tool counts, and elapsed time">
+                </button>
+              </figure>
+            </div>
+          </div>
+          <div class="tabpanel" id="panel-sessions" role="tabpanel" aria-labelledby="tab-sessions" tabindex="0" hidden>
+            <div class="explore-panel">
+              <div class="explore-copy">
+                <h3>Session Explorer</h3>
+                <p>Fork tree, folder and time filters, full-text session search with snippets, and a preview pane. Open it with <code>/tree</code> or <code>/explorer</code>.</p>
+                <ul class="ticks">
+                  <li>Current tree with fork and branch ancestors plus descendants</li>
+                  <li>This folder and All folders views over the local FTS5 index</li>
+                  <li>Alt+T cycles the time filter: all, 7 days, 30 days</li>
+                  <li>Enter resumes the selected session; the store is never written</li>
+                </ul>
+              </div>
+              <figure class="panel-shot">
+                <button class="shot" type="button" data-full="assets/screenshots/features/session-explorer-tree.png" data-caption="Session Explorer: fork and branch tree around the current session">
+                  <img src="assets/screenshots/features/session-explorer-tree.png" width="2880" height="1800" loading="lazy" decoding="async" alt="Session Explorer showing the fork and branch tree around the current session with depth badges and preview pane">
+                </button>
+              </figure>
+            </div>
+          </div>
+          <div class="tabpanel" id="panel-git" role="tabpanel" aria-labelledby="tab-git" tabindex="0" hidden>
+            <div class="explore-panel">
+              <div class="explore-copy">
+                <h3>Git UI</h3>
+                <p>Staged and unstaged changes, recent commits, Split or Unified diff, and a commit box. Open it with <code>/git</code> in the standalone UI.</p>
+                <ul class="ticks">
+                  <li>Stage or unstage hunks and lines, with a whole-file fallback</li>
+                  <li>Two-step confirmation before discarding a hunk or a file</li>
+                  <li>Recent commits open a read-only git show patch</li>
+                  <li>Only local git commands run; nothing is pushed for you</li>
+                </ul>
+              </div>
+              <figure class="panel-shot">
+                <button class="shot" type="button" data-full="assets/screenshots/features/git-main.png" data-caption="Git UI: staged changes, working tree changes, recent commits, and a split diff">
+                  <img src="assets/screenshots/features/git-main.png" width="2880" height="1800" loading="lazy" decoding="async" alt="Git UI with staged changes, unstaged changes, recent commits sidebar, and a split diff viewer">
+                </button>
+              </figure>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="screenshots" aria-labelledby="screenshots-title">
+      <div class="wrap">
+        <div class="section-head section-head-row reveal">
+          <div>
+            <p class="kicker"><span class="kicker-num">04</span> Screenshots</p>
+            <h2 class="section-title" id="screenshots-title">Screenshots</h2>
+            <p>Real captures of agy-omp running in Tern. Click any image to open it full size.</p>
+          </div>
+          <a class="text-link" href="https://github.com/LinhDangDev/agy-acp-tern/blob/main/docs/SLASH_COMMANDS.md" rel="noopener">
+            All slash command screens
+            <svg class="icon" aria-hidden="true"><use href="#i-external-link"/></svg>
+          </a>
+        </div>
+        <div class="gallery reveal">
+          <figure>
+            <button class="shot" type="button" data-full="assets/screenshots/chat.png" data-caption="Markdown reply with a table, code block, and inline SVG">
+              <img src="assets/screenshots/chat.png" width="2560" height="1600" loading="lazy" decoding="async" alt="Chat reply rendering Markdown with a table, code block, and inline SVG">
+            </button>
+            <figcaption>Markdown, tables and inline SVG</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" type="button" data-full="assets/screenshots/approval.png" data-caption="Permission approval card with a diff preview">
+              <img src="assets/screenshots/approval.png" width="2560" height="1600" loading="lazy" decoding="async" alt="Inline permission approval card with a diff preview and allow or deny actions">
+            </button>
+            <figcaption>Permission approval with diff preview</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" type="button" data-full="assets/screenshots/skills.png" data-caption="Searchable skills browser with a preview pane">
+              <img src="assets/screenshots/skills.png" width="2560" height="1600" loading="lazy" decoding="async" alt="Searchable skills browser listing skills with a detail preview on the right">
+            </button>
+            <figcaption>Searchable skills browser</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" type="button" data-full="assets/screenshots/mode-picker.png" data-caption="Mode picker including the virtual YOLO full-permission mode">
+              <img src="assets/screenshots/mode-picker.png" width="2560" height="1600" loading="lazy" decoding="async" alt="Mode picker listing Default, Accept edits, Auto, Plan, and YOLO full permission">
+            </button>
+            <figcaption>Mode picker with virtual YOLO</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" type="button" data-full="assets/screenshots/slash/slash-menu.png" data-caption="Slash palette anchored under the composer with Recent and Session groups">
+              <img src="assets/screenshots/slash/slash-menu.png" width="2560" height="1600" loading="lazy" decoding="async" alt="Slash command palette with Recent and Session groups and shortcut hints">
+            </button>
+            <figcaption>Slash palette with Recent and Session groups</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" type="button" data-full="assets/screenshots/slash/model.png" data-caption="Model picker with provider scopes and the reasoning effort slider">
+              <img src="assets/screenshots/slash/model.png" width="2560" height="1600" loading="lazy" decoding="async" alt="Model picker showing provider scopes, model entries, and a reasoning effort slider">
+            </button>
+            <figcaption>Model picker and effort slider</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" type="button" data-full="assets/screenshots/slash/help.png" data-caption="Help overlay with editing keys, session commands, and Antigravity-native commands">
+              <img src="assets/screenshots/slash/help.png" width="2560" height="1600" loading="lazy" decoding="async" alt="Help overlay listing editing keys, control keys, and session commands">
+            </button>
+            <figcaption>Help and keyboard shortcuts</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" type="button" data-full="assets/screenshots/slash/usage.png" data-caption="Usage panel with 5-hour and weekly Antigravity quota">
+              <img src="assets/screenshots/slash/usage.png" width="2560" height="1600" loading="lazy" decoding="async" alt="Usage panel showing 5-hour and weekly Antigravity quota">
+            </button>
+            <figcaption>5-hour and weekly usage quota</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" type="button" data-full="assets/screenshots/slash/yolo-enabled.png" data-caption="YOLO full permission enabled and locked for the session">
+              <img src="assets/screenshots/slash/yolo-enabled.png" width="2560" height="1600" loading="lazy" decoding="async" alt="YOLO enabled with a full permission toast and composer chip">
+            </button>
+            <figcaption>YOLO full permission, locked for the session</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" type="button" data-full="assets/screenshots/slash/orchestrator.png" data-caption="Orchestrator Planner and Worker model menu with presets">
+              <img src="assets/screenshots/slash/orchestrator.png" width="2560" height="1600" loading="lazy" decoding="async" alt="Orchestrator menu configuring Planner and Worker models with presets">
+            </button>
+            <figcaption>Orchestrator Planner and Worker menu</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" type="button" data-full="assets/screenshots/slash/context.png" data-caption="Context panel with context window, model, mode, and session info">
+              <img src="assets/screenshots/slash/context.png" width="2560" height="1600" loading="lazy" decoding="async" alt="Context panel showing context usage, model, mode, and session information">
+            </button>
+            <figcaption>Context and session info</figcaption>
+          </figure>
+          <figure>
+            <button class="shot" type="button" data-full="assets/screenshots/slash/config.png" data-caption="Unified settings picker for Antigravity and Orchestrator options">
+              <img src="assets/screenshots/slash/config.png" width="2560" height="1600" loading="lazy" decoding="async" alt="Unified settings picker showing Antigravity and Orchestrator options">
+            </button>
+            <figcaption>Unified settings picker</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="commands" aria-labelledby="commands-title">
+      <div class="wrap commands-grid">
+        <div class="commands-intro reveal">
+          <p class="kicker"><span class="kicker-num">05</span> Commands</p>
+          <h2 class="section-title" id="commands-title">Commands &amp; shortcuts</h2>
+          <p>Type <code>/</code> for the palette. Recent commands live one <kbd>Enter</kbd> away, and every picker is reachable from a shortcut.</p>
+          <a class="text-link" href="https://github.com/LinhDangDev/agy-acp-tern/blob/main/docs/SLASH_COMMANDS.md" rel="noopener">
+            Full reference with screens
+            <svg class="icon" aria-hidden="true"><use href="#i-external-link"/></svg>
+          </a>
+          <p class="cmd-extra">Also: <code>/effort</code>, <code>/help</code>, <code>/new</code>, <code>/fork</code>, <code>/copy</code>, <code>/clear</code>, <code>/quit</code>, and inline <code>/skill:&lt;name&gt;</code> with flag hints.</p>
+        </div>
+        <div class="table-wrap reveal">
+          <table class="cmd-table">
+            <caption class="sr-only">Core slash commands, their keyboard shortcuts, and what each one does</caption>
+            <thead>
+              <tr>
+                <th scope="col">Command</th>
+                <th scope="col">Keys</th>
+                <th scope="col">What it does</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row"><code>/model</code></th>
+                <td><span class="keys"><kbd>Alt+P</kbd><kbd>Ctrl+M</kbd></span></td>
+                <td>Pick the model and reasoning effort, synced with agy settings.json</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>/mode</code></th>
+                <td><span class="keys"><kbd>Alt+M</kbd></span></td>
+                <td>Switch execution mode: Default, Accept edits, Auto, Plan, or YOLO</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>/yolo</code></th>
+                <td><span class="keys"><kbd>/yolo on</kbd><kbd>/yolo status</kbd></span></td>
+                <td>Full permission for this session, locked until /new or restart</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>/orchestrator</code></th>
+                <td><span class="keys"><kbd>/orch</kbd><kbd>Alt+O</kbd></span></td>
+                <td>Configure Planner and Worker models, presets, and live worker reload</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>/skills</code></th>
+                <td><span class="keys"><kbd>Alt+S</kbd><kbd>Ctrl+K</kbd></span></td>
+                <td>Searchable skills browser with preview and --flag hints</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>/agents</code></th>
+                <td><span class="keys"><kbd>Alt+A</kbd></span></td>
+                <td>Master and subagent roster with the unified Activity log</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>/tree</code></th>
+                <td><span class="keys"><kbd>/explorer</kbd></span></td>
+                <td>Fork tree, full-text session search, folder and time filters</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>/git</code></th>
+                <td><span class="keys"><kbd>s</kbd><kbd>u</kbd><kbd>c</kbd></span></td>
+                <td>Changed files, diffs, hunk and line staging, commit box</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>/usage</code></th>
+                <td><span class="keys"><kbd>Alt+U</kbd></span></td>
+                <td>Live 5-hour and weekly Antigravity quota table</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>/context</code></th>
+                <td><span class="keys"><kbd>Alt+I</kbd></span></td>
+                <td>Context window, model, mode, and session information</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>/sessions</code></th>
+                <td><span class="keys"><kbd>/resume</kbd></span></td>
+                <td>Browse and resume earlier Antigravity sessions</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>/config</code></th>
+                <td><span class="keys"><kbd>/settings</kbd></span></td>
+                <td>Unified Antigravity and Orchestrator settings picker</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="install" aria-labelledby="install-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker"><span class="kicker-num">06</span> Install</p>
+          <h2 class="section-title" id="install-title">Install</h2>
+          <p>Prebuilt single-file binaries for Windows x64 and Linux x64 / arm64. Both installers verify the download against the release SHA256SUMS.</p>
+        </div>
+        <div class="install-grid reveal">
+          <div class="tabs install-tabs" data-tabs>
+            <div class="tablist" role="tablist" aria-label="Install methods">
+              <button class="tab" type="button" role="tab" id="tab-linux" aria-selected="true" tabindex="0">Linux / Ubuntu</button>
+              <button class="tab" type="button" role="tab" id="tab-windows" aria-selected="false" tabindex="-1">Windows</button>
+              <button class="tab" type="button" role="tab" id="tab-source" aria-selected="false" tabindex="-1">From source</button>
+              <button class="tab" type="button" role="tab" id="tab-plugin" aria-selected="false" tabindex="-1">Tern plugin</button>
+            </div>
+            <div class="tabpanel" id="panel-linux" role="tabpanel" aria-labelledby="tab-linux" tabindex="0">
+              <div class="panel-body">
+                <div class="code">
+                  <pre><code id="code-linux">curl -fsSL https://raw.githubusercontent.com/LinhDangDev/agy-acp-tern/main/install.sh | sh</code></pre>
+                  <button class="copy" type="button" data-copy="code-linux" aria-label="Copy Linux install command">
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+                    <span class="copy-label">Copy</span>
+                  </button>
+                </div>
+                <p>Installs <code>agy-omp</code> and <code>agy-acp-omp</code> into <code>~/.local/bin</code> (override with <code>--bin-dir</code>). Pin a release with <code>--version 1.1.1</code>.</p>
+              </div>
+            </div>
+            <div class="tabpanel" id="panel-windows" role="tabpanel" aria-labelledby="tab-windows" tabindex="0" hidden>
+              <div class="panel-body">
+                <div class="code">
+                  <pre><code id="code-windows">irm https://raw.githubusercontent.com/LinhDangDev/agy-acp-tern/main/install.ps1 | iex</code></pre>
+                  <button class="copy" type="button" data-copy="code-windows" aria-label="Copy Windows install command">
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+                    <span class="copy-label">Copy</span>
+                  </button>
+                </div>
+                <p>Installs <code>agy-omp.exe</code> and <code>agy-acp-omp.exe</code> into <code>%LOCALAPPDATA%\Programs\agy-omp</code> and adds that folder to your user PATH. Pass <code>-Version 1.1.1</code> to pin a release.</p>
+              </div>
+            </div>
+            <div class="tabpanel" id="panel-source" role="tabpanel" aria-labelledby="tab-source" tabindex="0" hidden>
+              <div class="panel-body">
+                <div class="code">
+                  <pre><code id="code-source">git clone https://github.com/LinhDangDev/agy-acp-tern.git agy-omp
+cd agy-omp
+bun link</code></pre>
+                  <button class="copy" type="button" data-copy="code-source" aria-label="Copy source install commands">
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+                    <span class="copy-label">Copy</span>
+                  </button>
+                </div>
+                <p>Needs <a href="https://bun.sh/" rel="noopener">Bun</a>. <code>bun link</code> exposes both <code>agy-omp</code> and <code>agy-acp-omp</code> on your PATH. Prebuilt macOS binaries are not published.</p>
+              </div>
+            </div>
+            <div class="tabpanel" id="panel-plugin" role="tabpanel" aria-labelledby="tab-plugin" tabindex="0" hidden>
+              <div class="panel-body">
+                <div class="code">
+                  <pre><code id="code-tern-plugin">tern plugin install github.com/LinhDangDev/agy-acp-tern/plugin</code></pre>
+                  <button class="copy" type="button" data-copy="code-tern-plugin" aria-label="Copy Tern plugin install command">
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
+                    <span class="copy-label">Copy</span>
+                  </button>
+                </div>
+                <p>Adds Tern command palette entries for a new Antigravity tab, open beside, continue latest session, restore interrupted sessions, and an auto-resume toggle. Requires <code>agy</code> and <code>agy-omp</code> on PATH.</p>
+              </div>
+            </div>
+          </div>
+          <aside class="requirements" aria-label="Requirements">
+            <h3>Before you start</h3>
+            <ul class="req-list">
+              <li>
+                <svg class="icon" aria-hidden="true"><use href="#i-terminal-2"/></svg>
+                <div><b>Antigravity CLI</b><span><code>agy</code> on your PATH, with <code>agy acp</code> available</span></div>
+              </li>
+              <li>
+                <svg class="icon" aria-hidden="true"><use href="#i-device-desktop"/></svg>
+                <div><b>Tern terminal</b><span>Hosts the TSP surface and the optional Luau plugin</span></div>
+              </li>
+              <li>
+                <svg class="icon" aria-hidden="true"><use href="#i-package"/></svg>
+                <div><b>Bun (source installs only)</b><span>The prebuilt binaries bundle their own runtime</span></div>
+              </li>
+            </ul>
+            <div class="req-actions">
+              <a class="btn btn-ghost btn-small" href="https://github.com/LinhDangDev/agy-acp-tern/releases/latest" rel="noopener">
+                Latest release
+                <svg class="icon" aria-hidden="true"><use href="#i-external-link"/></svg>
+              </a>
+              <p class="hint">Plain output for CI: set <code>NO_COLOR=1</code> or <code>AGY_OMP_PLAIN=1</code>.</p>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="section local-band" aria-labelledby="local-title">
+      <div class="wrap local-grid">
+        <div class="reveal">
+          <p class="kicker"><span class="kicker-num">07</span> Local-only</p>
+          <h2 class="section-title" id="local-title">Local-only by design.</h2>
+          <p class="lead">The added views read Antigravity's existing local store or call local git. They do not touch account auth, quota, telemetry, or network behavior.</p>
+        </div>
+        <ul class="local-list reveal">
+          <li>
+            <svg class="icon" aria-hidden="true"><use href="#i-shield-check"/></svg>
+            <div><b>Read-only session store</b><span>Conversation summaries, the FTS5 index, and brain transcripts are opened read-only.</span></div>
+          </li>
+          <li>
+            <svg class="icon" aria-hidden="true"><use href="#i-shield-check"/></svg>
+            <div><b>No token or quota changes</b><span>Auth, headers, rate limits, and model routing are untouched.</span></div>
+          </li>
+          <li>
+            <svg class="icon" aria-hidden="true"><use href="#i-shield-check"/></svg>
+            <div><b>YOLO is session-scoped</b><span>Full permission is locked per session and never written as defaultMode.</span></div>
+          </li>
+          <li>
+            <svg class="icon" aria-hidden="true"><use href="#i-shield-check"/></svg>
+            <div><b>Git stays local</b><span>Only local git commands run. Nothing is pushed or fetched for you.</span></div>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div class="footer-brand">
+        <a class="brand" href="#top" aria-label="agy-omp home">
+          <img src="assets/icon.svg" width="28" height="28" alt="">
+          <span>agy-omp</span>
+        </a>
+        <p>OMP-style terminal UI and transparent ACP proxy for Google Antigravity. A community project, not affiliated with Google.</p>
+      </div>
+      <nav class="footer-col" aria-label="Project links">
+        <h2>Project</h2>
+        <ul>
+          <li><a href="https://github.com/LinhDangDev/agy-acp-tern" rel="noopener">GitHub repository</a></li>
+          <li><a href="https://github.com/LinhDangDev/agy-acp-tern/releases/latest" rel="noopener">Releases</a></li>
+          <li><a href="https://github.com/LinhDangDev/agy-acp-tern/issues" rel="noopener">Issues</a></li>
+          <li><a href="https://github.com/LinhDangDev/agy-acp-tern/blob/main/LICENSE" rel="noopener">MIT License</a></li>
+        </ul>
+      </nav>
+      <nav class="footer-col" aria-label="Documentation links">
+        <h2>Docs</h2>
+        <ul>
+          <li><a href="https://github.com/LinhDangDev/agy-acp-tern#readme" rel="noopener">README</a></li>
+          <li><a href="https://github.com/LinhDangDev/agy-acp-tern/blob/main/docs/SLASH_COMMANDS.md" rel="noopener">Slash commands</a></li>
+          <li><a href="https://github.com/LinhDangDev/agy-acp-tern/blob/main/CHANGELOG.md" rel="noopener">Changelog</a></li>
+        </ul>
+      </nav>
+      <nav class="footer-col" aria-label="Ecosystem links">
+        <h2>Ecosystem</h2>
+        <ul>
+          <li><a href="https://stencil.so/tern" rel="noopener">Tern terminal</a></li>
+          <li><a href="https://bun.sh/" rel="noopener">Bun</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="wrap footer-bottom">
+      <span>MIT License</span>
+      <span>agy-omp</span>
+    </div>
+  </footer>
+
+  <dialog id="lightbox" class="lightbox" closedby="any" aria-labelledby="lightbox-caption">
+    <div class="lightbox-inner">
+      <button class="lightbox-close" type="button" data-lightbox-close aria-label="Close image viewer">
+        <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+      </button>
+      <img alt="">
+      <p id="lightbox-caption"></p>
+    </div>
+  </dialog>
+
+  <div id="live" class="sr-only" aria-live="polite"></div>
+
+  <script src="main.js" defer></script>
+</body>
+</html>

@@ -9,6 +9,7 @@
   <a href="https://github.com/LinhDangDev/agy-acp-tern/graphs/contributors"><img src="https://img.shields.io/github/contributors/LinhDangDev/agy-acp-tern?style=flat-square&logo=github&label=Contributors" alt="GitHub contributors"></a>
   <a href="https://github.com/LinhDangDev/agy-acp-tern/network/members"><img src="https://img.shields.io/github/forks/LinhDangDev/agy-acp-tern?style=flat-square&logo=github&label=Forks" alt="GitHub forks"></a>
   <a href="https://github.com/LinhDangDev/agy-acp-tern/issues"><img src="https://img.shields.io/github/issues/LinhDangDev/agy-acp-tern?style=flat-square&logo=github&label=Issues" alt="GitHub issues"></a>
+  <a href="https://linhdangdev.github.io/agy-acp-tern/"><img src="https://img.shields.io/badge/Website-live-38bdf8?style=flat-square&logo=googlechrome&logoColor=white" alt="Website"></a>
   <img src="https://img.shields.io/github/license/LinhDangDev/agy-acp-tern?style=flat-square&label=License" alt="MIT License">
   <img src="https://img.shields.io/github/v/release/LinhDangDev/agy-acp-tern?style=flat-square&label=Release" alt="Latest release">
   <img src="https://img.shields.io/github/last-commit/LinhDangDev/agy-acp-tern?style=flat-square&logo=github&label=Last%20commit" alt="Last commit">
